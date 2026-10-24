@@ -1,0 +1,91 @@
+import { z } from 'zod';
+
+const bool = z
+  .enum(['true', 'false', '1', '0', ''])
+  .optional()
+  .transform((v) => v === 'true' || v === '1');
+
+const schema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    PORT: z.coerce.number().int().positive().default(4000),
+    // Comma-separated list of allowed browser origins. The first one is used for redirects.
+    FRONTEND_URL: z.string().min(1).default('http://localhost:5173'),
+    // Public URL of this API (used for the development mock checkout page).
+    API_PUBLIC_URL: z.string().url().default('http://localhost:4000'),
+    TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+
+    SUPABASE_URL: z.string().url(),
+    SUPABASE_SERVICE_ROLE_KEY: z.string().min(20),
+
+    PAYMENT_PROVIDER: z.enum(['flutterwave', 'mock']).default('mock'),
+    FLUTTERWAVE_SECRET_KEY: z.string().optional(),
+    FLUTTERWAVE_WEBHOOK_HASH: z.string().optional(),
+    FLUTTERWAVE_API_BASE: z.string().url().default('https://api.flutterwave.com/v3'),
+    MOCK_WEBHOOK_SECRET: z.string().optional(),
+
+    // Demonstration books can be bought only when this is true (never enable with live payments).
+    ALLOW_DEMO_PURCHASES: bool,
+    DOWNLOAD_URL_TTL_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+
+    RESEND_API_KEY: z.string().optional(),
+    EMAIL_FROM: z.string().optional(),
+    SUPPORT_EMAIL: z.string().email().optional(),
+  })
+  .superRefine((env, ctx) => {
+    if (env.PAYMENT_PROVIDER === 'mock' && env.NODE_ENV === 'production') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYMENT_PROVIDER'],
+        message: 'The mock payment provider is for development only and cannot run in production.',
+      });
+    }
+    if (env.PAYMENT_PROVIDER === 'mock' && !env.MOCK_WEBHOOK_SECRET) {
+      ctx.addIssue({ code: 'custom', path: ['MOCK_WEBHOOK_SECRET'], message: 'Required when PAYMENT_PROVIDER=mock.' });
+    }
+    if (env.PAYMENT_PROVIDER === 'flutterwave') {
+      if (!env.FLUTTERWAVE_SECRET_KEY) {
+        ctx.addIssue({ code: 'custom', path: ['FLUTTERWAVE_SECRET_KEY'], message: 'Required when PAYMENT_PROVIDER=flutterwave.' });
+      }
+      if (!env.FLUTTERWAVE_WEBHOOK_HASH || env.FLUTTERWAVE_WEBHOOK_HASH.length < 16) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['FLUTTERWAVE_WEBHOOK_HASH'],
+          message: 'Required (at least 16 random characters) when PAYMENT_PROVIDER=flutterwave.',
+        });
+      }
+    }
+  });
+
+export type Env = z.infer<typeof schema>;
+
+let cached: Env | null = null;
+
+export function env(): Env {
+  if (cached) return cached;
+  // A blank line like "SUPPORT_EMAIL=" means "not set", not "set to an empty value".
+  const vars = Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== undefined && v.trim() !== ''));
+  const parsed = schema.safeParse(vars);
+  if (!parsed.success) {
+    const lines = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`);
+    throw new Error(`Invalid environment configuration:\n${lines.join('\n')}`);
+  }
+  cached = parsed.data;
+  return cached;
+}
+
+export function frontendOrigins(): string[] {
+  return env()
+    .FRONTEND_URL.split(',')
+    .map((s) => s.trim().replace(/\/$/, ''))
+    .filter(Boolean);
+}
+
+export function primaryFrontendUrl(): string {
+  return frontendOrigins()[0];
+}
+
+/** Test helper: clear the cached config so tests can change process.env. */
+export function resetEnvCache() {
+  cached = null;
+}
