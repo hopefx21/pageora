@@ -281,6 +281,9 @@ async function seed() {
             is_demo: true,
             rights_cleared: true,
             rights_notes: RIGHTS_NOTE,
+            // Required by the database for published books (migration 20261025000100).
+            copyright_holder: 'Pageora (demonstration content)',
+            source: AUTHORS.find((x) => x.slug === b.author)!.is_house ? 'house' : 'partner',
             published_at: new Date().toISOString(),
           },
           { onConflict: 'slug' },
