@@ -18,8 +18,12 @@ const schema = z
     SUPABASE_URL: z.string().url(),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(20),
 
-    // 'none' = purchases switched off (free books still work). 'mock' = development test payments only.
-    PAYMENT_PROVIDER: z.enum(['flutterwave', 'mock', 'none']).default('mock'),
+    // 'disabled' (or 'none') = purchases switched off (free books still work). This is also what you get
+    // when the variable is not set, so a missing setting can never switch payments on.
+    // 'mock' = development test payments only (refused in production). 'flutterwave' = real payments.
+    PAYMENT_PROVIDER: z
+      .preprocess((v) => (typeof v === 'string' && v.trim().toLowerCase() === 'disabled' ? 'none' : v), z.enum(['flutterwave', 'mock', 'none']))
+      .default('none'),
     FLUTTERWAVE_SECRET_KEY: z.string().optional(),
     FLUTTERWAVE_WEBHOOK_HASH: z.string().optional(),
     FLUTTERWAVE_API_BASE: z.string().url().default('https://api.flutterwave.com/v3'),

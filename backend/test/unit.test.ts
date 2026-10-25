@@ -84,6 +84,24 @@ describe('environment rules', () => {
   it('refuses the mock payment provider in production', () => {
     expect(() => withEnv({ NODE_ENV: 'production', PAYMENT_PROVIDER: 'mock', MOCK_WEBHOOK_SECRET: 's' })).toThrow(/development only/);
   });
+  it('switches payments off when PAYMENT_PROVIDER is not set, even in production', () => {
+    const before = process.env.PAYMENT_PROVIDER;
+    delete saved.PAYMENT_PROVIDER;
+    try {
+      const e = withEnv({ NODE_ENV: 'production' });
+      expect(e.PAYMENT_PROVIDER).toBe('none');
+    } finally {
+      if (before !== undefined) saved.PAYMENT_PROVIDER = before;
+    }
+  });
+  it('accepts PAYMENT_PROVIDER=disabled as "payments off"', () => {
+    expect(withEnv({ NODE_ENV: 'production', PAYMENT_PROVIDER: 'disabled' }).PAYMENT_PROVIDER).toBe('none');
+    expect(withEnv({ NODE_ENV: 'production', PAYMENT_PROVIDER: 'Disabled ' }).PAYMENT_PROVIDER).toBe('none');
+    expect(withEnv({ NODE_ENV: 'production', PAYMENT_PROVIDER: 'none' }).PAYMENT_PROVIDER).toBe('none');
+  });
+  it('rejects an unknown payment provider instead of guessing', () => {
+    expect(() => withEnv({ NODE_ENV: 'production', PAYMENT_PROVIDER: 'off' })).toThrow(/PAYMENT_PROVIDER/);
+  });
   it('requires Flutterwave secrets when Flutterwave is selected', () => {
     expect(() => withEnv({ NODE_ENV: 'production', PAYMENT_PROVIDER: 'flutterwave' })).toThrow(/FLUTTERWAVE_SECRET_KEY/);
   });

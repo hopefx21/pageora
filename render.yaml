@@ -20,7 +20,7 @@ services:
       # Purchases are switched off until a real provider is approved and tested.
       # Never "mock" here: the server refuses to start with mock payments in production.
       - key: PAYMENT_PROVIDER
-        value: none
+        value: disabled
       - key: ALLOW_DEMO_PURCHASES
         value: "false"
       - key: TRUST_PROXY

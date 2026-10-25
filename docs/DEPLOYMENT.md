@@ -12,7 +12,7 @@ Nothing here touches CediFlow. Never reuse CediFlow's repository, keys or Supaba
 
 ## Launch mode: free stories now, paid books later
 
-Set `PAYMENT_PROVIDER=none` on Render. Then:
+Set `PAYMENT_PROVIDER=disabled` on Render (`none` means the same; if the variable is missing, payments are also off). Then:
 
 - free books can be added to a reader's library and downloaded;
 - paid books are listed with their price and "Purchases open soon"; no order or payment can be created;
@@ -52,12 +52,12 @@ git push -u origin main
 | `SUPPORT_EMAIL` | Support mailbox, once it exists | No |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Only if transactional email is set up | Key: **yes** |
 
-Already set by `render.yaml`: `NODE_VERSION=22.12.0`, `NODE_ENV=production`, `PAYMENT_PROVIDER=none`,
+Already set by `render.yaml`: `NODE_VERSION=22.12.0`, `NODE_ENV=production`, `PAYMENT_PROVIDER=disabled`,
 `ALLOW_DEMO_PURCHASES=false`, `TRUST_PROXY=1`, `DOWNLOAD_URL_TTL_SECONDS=300`, `SUPABASE_URL`.
 
 Not used in launch mode: `MOCK_WEBHOOK_SECRET`, `FLUTTERWAVE_SECRET_KEY`, `FLUTTERWAVE_WEBHOOK_HASH`.
 
-3. Health check: `https://<render-address>/api/health` must return `{"status":"ok","database":"ok","payment_provider":"none",...}`.
+3. Health check: `https://<render-address>/api/health` must return `{"status":"ok","database":"ok","payment_provider":"none",...}` (`none` is how the API reports `disabled`).
 
 ## Frontend on Vercel
 
