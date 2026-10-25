@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, BookOpen, Feather, ShieldCheck, Smartphone } from 'lucide-react';
+import { ArrowRight, BookOpen, Clock, Feather, ShieldCheck, Smartphone } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
+import { useStoreConfig } from '../hooks/useLibrary';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import type { BookSummary, Category } from '../lib/types';
 import { BookGrid, BookGridSkeleton } from '../components/BookCard';
@@ -69,6 +70,20 @@ export default function Home() {
       : [...(featured.data?.books ?? []), ...(latest.data?.books ?? [])].filter((b, i, all) => all.findIndex((x) => x.id === b.id) === i);
   const anyDemo = [...(featured.data?.books ?? []), ...(latest.data?.books ?? [])].some((b) => b.is_demo);
 
+  // Mention paying only once the server confirms purchases are open (never while loading or switched off).
+  const config = useStoreConfig();
+  const paymentsOpen = config.data?.payments_enabled === true;
+
+  // A book section is shown while loading, on error (so it can be retried) or when it has books;
+  // an empty one is hidden. If both are empty, one note explains that the first titles are coming.
+  const showSection = (s: { loading: boolean; error: unknown; data: { books: BookSummary[] } | null }) =>
+    s.loading || !!s.error || !!s.data?.books.length;
+  const showFeatured = showSection(featured);
+  const showLatest = showSection(latest);
+  // Section numbers follow what is actually shown.
+  const sections = [showFeatured && 'featured', 'browse', showLatest && 'latest', 'why'].filter(Boolean) as string[];
+  const num = (key: string) => String(sections.indexOf(key) + 1).padStart(2, '0');
+
   return (
     <>
       {/* Hero */}
@@ -80,7 +95,9 @@ export default function Home() {
               Every page opens a <em className="font-serif italic text-brown-deep">new world.</em>
             </h1>
             <p className="mt-6 max-w-lg text-lg text-ink-soft">
-              Carefully made ebooks — practical guides, fresh fiction and ideas worth keeping — priced in Ghana cedis and ready to read on your phone the moment you buy.
+              {paymentsOpen
+                ? 'Carefully made ebooks — practical guides, fresh fiction and ideas worth keeping — priced in Ghana cedis and ready to read on your phone the moment you buy.'
+                : 'Carefully made ebooks — practical guides, fresh fiction and ideas worth keeping — priced in Ghana cedis and made for reading on your phone.'}
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <ButtonLink to="/books" size="lg">
@@ -91,7 +108,11 @@ export default function Home() {
               </ButtonLink>
             </div>
             <ul className="mt-10 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted">
-              <li className="flex items-center gap-2"><Smartphone className="size-4 text-brown" aria-hidden /> Mobile Money &amp; card</li>
+              {paymentsOpen ? (
+                <li className="flex items-center gap-2"><Smartphone className="size-4 text-brown" aria-hidden /> Mobile Money &amp; card</li>
+              ) : (
+                <li className="flex items-center gap-2"><Clock className="size-4 text-brown" aria-hidden /> Purchases open soon</li>
+              )}
               <li className="flex items-center gap-2"><ShieldCheck className="size-4 text-brown" aria-hidden /> Secure, private downloads</li>
               <li className="flex items-center gap-2"><BookOpen className="size-4 text-brown" aria-hidden /> PDF for any device</li>
             </ul>
@@ -108,25 +129,32 @@ export default function Home() {
         </div>
       )}
 
-      {/* Featured */}
-      <section className="container-page pt-20">
-        <SectionHeading index="01" eyebrow="Featured" title="Chosen for you" link={{ to: '/books', label: 'All books' }} />
-        {featured.loading ? (
-          <BookGridSkeleton count={4} />
-        ) : featured.error ? (
-          <ErrorState message={featured.error.message} onRetry={featured.reload} />
-        ) : featured.data?.books.length ? (
-          <BookGrid books={featured.data.books.slice(0, 4)} />
-        ) : (
+      {/* Featured (hidden when there are no featured books) */}
+      {showFeatured && (
+        <section className="container-page pt-20">
+          <SectionHeading index={num('featured')} eyebrow="Featured" title="Chosen for you" link={{ to: '/books', label: 'All books' }} />
+          {featured.loading ? (
+            <BookGridSkeleton count={4} />
+          ) : featured.error ? (
+            <ErrorState message={featured.error.message} onRetry={featured.reload} />
+          ) : (
+            <BookGrid books={featured.data!.books.slice(0, 4)} />
+          )}
+        </section>
+      )}
+
+      {/* Nothing published yet: one short note instead of two empty sections */}
+      {!showFeatured && !showLatest && (
+        <section className="container-page pt-20">
           <EmptyState icon={BookOpen} title="Our first titles are on their way">
             We're finishing, editing and proofreading our launch books. Join the list below to hear the day they arrive.
           </EmptyState>
-        )}
-      </section>
+        </section>
+      )}
 
       {/* Categories */}
-      <section className="container-page pt-24">
-        <SectionHeading index="02" eyebrow="Browse" title="Find your next read" link={{ to: '/categories', label: 'All categories' }} />
+      <section className={`container-page ${showFeatured || !showLatest ? 'pt-24' : 'pt-20'}`}>
+        <SectionHeading index={num('browse')} eyebrow="Browse" title="Find your next read" link={{ to: '/categories', label: 'All categories' }} />
         {cats.error ? (
           <ErrorState message={cats.error.message} onRetry={cats.reload} />
         ) : (
@@ -158,29 +186,31 @@ export default function Home() {
         )}
       </section>
 
-      {/* New releases */}
-      <section className="container-page pt-24">
-        <SectionHeading index="03" eyebrow="New releases" title="Fresh on the shelf" link={{ to: '/books?sort=newest', label: 'See newest' }} />
-        {latest.loading ? (
-          <BookGridSkeleton count={8} />
-        ) : latest.error ? (
-          <ErrorState message={latest.error.message} onRetry={latest.reload} />
-        ) : latest.data?.books.length ? (
-          <BookGrid books={latest.data.books} />
-        ) : (
-          <EmptyState icon={BookOpen} title="Nothing on the shelf yet">Check back soon.</EmptyState>
-        )}
-      </section>
+      {/* New releases (hidden when there are no books) */}
+      {showLatest && (
+        <section className="container-page pt-24">
+          <SectionHeading index={num('latest')} eyebrow="New releases" title="Fresh on the shelf" link={{ to: '/books?sort=newest', label: 'See newest' }} />
+          {latest.loading ? (
+            <BookGridSkeleton count={8} />
+          ) : latest.error ? (
+            <ErrorState message={latest.error.message} onRetry={latest.reload} />
+          ) : (
+            <BookGrid books={latest.data!.books} />
+          )}
+        </section>
+      )}
 
       {/* Why Pageora */}
       <section className="mt-24 border-y border-ink/10 bg-cream-deep">
         <div className="container-page py-20">
-          <p className="eyebrow mb-3">04 — Why Pageora</p>
+          <p className="eyebrow mb-3">{num('why')} — Why Pageora</p>
           <h2 className="max-w-2xl text-3xl sm:text-4xl">Books made with care, sold simply.</h2>
           <div className="mt-12 grid gap-10 md:grid-cols-3">
             {[
               { title: 'Edited, not just uploaded', body: 'Before a book goes on sale, it is complete, edited and proofread, with the right to sell it confirmed in writing.' },
-              { title: 'Pay the way you already pay', body: 'Prices are in Ghana cedis. Pay with Mobile Money or card through a secure, provider-hosted checkout.' },
+              paymentsOpen
+                ? { title: 'Pay the way you already pay', body: 'Prices are in Ghana cedis. Pay with Mobile Money or card through a secure, provider-hosted checkout.' }
+                : { title: 'Priced in Ghana cedis', body: 'Every price is shown in Ghana cedis. Purchases are not open yet; when they are, payment will go through a secure, provider-hosted checkout.' },
               { title: 'Yours to keep', body: 'Purchases live in your library. Download again on any device whenever you need to.' },
             ].map((f, i) => (
               <div key={f.title}>
