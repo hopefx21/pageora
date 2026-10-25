@@ -57,6 +57,10 @@ Already set by `render.yaml`: `NODE_VERSION=22.12.0`, `NODE_ENV=production`, `PA
 
 Not used in launch mode: `MOCK_WEBHOOK_SECRET`, `FLUTTERWAVE_SECRET_KEY`, `FLUTTERWAVE_WEBHOOK_HASH`.
 
+Rate limiting per visitor: leave `CLIENT_IP_SOURCE` unset (`proxy`) at first. On Render, switch it to `cloudflare`
+only after checking that each visitor gets their own limit and that a visitor-sent `CF-Connecting-IP` is ignored;
+remove it again to roll back (no redeploy of code needed).
+
 3. Health check: `https://<render-address>/api/health` must return `{"status":"ok","database":"ok","payment_provider":"none",...}` (`none` is how the API reports `disabled`).
 
 ## Frontend on Vercel

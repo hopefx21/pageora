@@ -14,6 +14,11 @@ const schema = z
     // Public URL of this API (used for the development mock checkout page).
     API_PUBLIC_URL: z.string().url().default('http://localhost:4000'),
     TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+    // Which address the rate limiters count per visitor.
+    //   proxy      = Express's req.ip, using TRUST_PROXY (default; right for local development).
+    //   cloudflare = the CF-Connecting-IP header. Only for a public Render web service, where Cloudflare
+    //                sets it on every request and overwrites any copy the visitor sends.
+    CLIENT_IP_SOURCE: z.enum(['proxy', 'cloudflare']).default('proxy'),
 
     SUPABASE_URL: z.string().url(),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(20),

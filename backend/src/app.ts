@@ -18,7 +18,8 @@ import { adminSubmissionsRouter } from './routes/admin/submissions.js';
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  if (env().TRUST_PROXY > 0) app.set('trust proxy', env().TRUST_PROXY); // Render sits behind one proxy
+  // Proxies trusted for req.ip / HTTPS detection. Rate limits pick the visitor address in lib/clientIp.ts.
+  if (env().TRUST_PROXY > 0) app.set('trust proxy', env().TRUST_PROXY);
 
   app.use(helmet());
   const origins = frontendOrigins();

@@ -1,11 +1,13 @@
-import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import rateLimit from 'express-rate-limit';
 import type { Request } from 'express';
+import { clientIpKey } from '../lib/clientIp.js';
 
 const message = { error: { code: 'RATE_LIMITED', message: 'Too many requests. Please wait a moment and try again.' } };
-const common = { standardHeaders: 'draft-8' as const, legacyHeaders: false, message };
+// Every limiter counts the visitor address chosen by CLIENT_IP_SOURCE (see lib/clientIp.ts).
+const common = { standardHeaders: 'draft-8' as const, legacyHeaders: false, message, keyGenerator: clientIpKey };
 
-/** Use the signed-in user id when present, otherwise the client IP. */
-const userOrIp = (req: Request) => req.user?.id ?? ipKeyGenerator(req.ip ?? '');
+/** Use the signed-in user id when present, otherwise the visitor address. */
+export const userOrIp = (req: Request) => req.user?.id ?? clientIpKey(req);
 
 export const apiLimiter = rateLimit({ ...common, windowMs: 15 * 60_000, limit: 600 });
 export const formLimiter = rateLimit({ ...common, windowMs: 10 * 60_000, limit: 8 });
