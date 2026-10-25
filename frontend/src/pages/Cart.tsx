@@ -16,7 +16,8 @@ export default function Cart() {
 
   const ownedInCart = cart.items.filter((i) => owned.has(i.id));
   const blockedDemo = config.data && !config.data.demo_purchases_enabled ? cart.items.filter((i) => i.is_demo) : [];
-  const canCheckout = cart.count > 0 && ownedInCart.length === 0 && blockedDemo.length === 0;
+  const paymentsOpen = config.data?.payments_enabled !== false;
+  const canCheckout = cart.count > 0 && ownedInCart.length === 0 && blockedDemo.length === 0 && paymentsOpen;
 
   return (
     <div className="container-page">
@@ -62,6 +63,7 @@ export default function Cart() {
               <div className="flex justify-between border-t border-ink/10 pt-3 text-lg font-medium"><dt>Estimated total</dt><dd>{cedis(cart.subtotal)}</dd></div>
             </dl>
             <p className="mt-2 text-xs text-muted">The final price is confirmed from our catalogue on the next step, before you pay.</p>
+            {!paymentsOpen && <Alert tone="info" className="mt-4" title="Purchases open soon">Checkout isn't open yet. Your cart will be kept.</Alert>}
             {ownedInCart.length > 0 && <Alert tone="warning" className="mt-4">Remove books you already own to continue.</Alert>}
             {blockedDemo.length > 0 && <Alert tone="warning" className="mt-4">Remove demonstration titles — they can't be bought.</Alert>}
             {error && <Alert tone="error" className="mt-4">{error}</Alert>}

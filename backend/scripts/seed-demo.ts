@@ -5,6 +5,7 @@
  *
  *   npm run seed:demo            add or refresh the demo content
  *   npm run seed:demo -- --remove   delete the demo content again (refused if any order uses it)
+ *   npm run seed:demo -- --only=SLUG  add/refresh just one demo book (leaves the others untouched)
  *   npm run seed:demo -- --dry-run DIR   build the files locally and list the rows; touches nothing
  *
  * Refuses to run when NODE_ENV=production.
@@ -42,6 +43,8 @@ interface DemoBook {
   subtitle: string;
   category: string;
   price_minor: number;
+  /** 'free' = added to a reader's library without payment. */
+  access_type?: 'paid' | 'free';
   page_count: number;
   is_featured: boolean;
   author: string;
@@ -97,6 +100,23 @@ const BOOKS: DemoBook[] = [
     contents: ['Part One: Leaving', 'Part Two: The City', 'Part Three: Home'],
   },
 ];
+
+BOOKS.push({
+  slug: 'demo-free-story',
+  title: 'A Short Walk at Dusk',
+  subtitle: 'A free demonstration story',
+  category: 'fiction',
+  price_minor: 0,
+  access_type: 'free',
+  page_count: 12,
+  is_featured: false,
+  author: 'pageora-editorial',
+  palette: ['#23304A', '#EEE8DC', '#C2A878'],
+  description:
+    'Demonstration listing — this is a placeholder used to test free books. It is not a real story.\n\n' +
+    'Free books are added to your Pageora library without payment and download like any other book.',
+  contents: ['Part One', 'Part Two'],
+});
 
 /** Stays a draft with no files: used to check that unpublished books are hidden. */
 const DRAFT_BOOK = {
@@ -230,7 +250,8 @@ async function upload(bucket: string, path: string, body: Buffer | string, conte
 // ------------------------------------------------------------------ add
 
 async function seed() {
-  console.log(`Adding demonstration content to Supabase project "${projectRef}"…`);
+  const only = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.length);
+  console.log(`Adding demonstration content to Supabase project "${projectRef}"${only ? ` (only ${only})` : ''}…`);
 
   const authorIds = new Map<string, string>();
   for (const a of AUTHORS) {
@@ -248,7 +269,7 @@ async function seed() {
     return c.id;
   };
 
-  for (const b of BOOKS) {
+  for (const b of BOOKS.filter((x) => !only || x.slug === only)) {
     const authorName = AUTHORS.find((a) => a.slug === b.author)!.display_name;
     const base = `demo/${b.slug}`;
     await upload('covers', `${base}/cover.svg`, coverSvg(b, authorName), 'image/svg+xml');
@@ -268,6 +289,7 @@ async function seed() {
             contents: b.contents.join('\n'),
             category_id: catId(b.category),
             price_minor: b.price_minor,
+            access_type: b.access_type ?? 'paid',
             currency: 'GHS',
             format: 'PDF',
             page_count: b.page_count,
@@ -295,7 +317,11 @@ async function seed() {
       `book ${b.slug}`,
     );
     await maybe(db.from('book_authors').upsert({ book_id: book.id, author_id: authorIds.get(b.author)!, credit: 'Author', position: 0 }), `book author ${b.slug}`);
-    console.log(`  ✓ ${b.title} (published, demo)`);
+    console.log(`  ✓ ${b.title} (published, demo${b.access_type === 'free' ? ', free' : ''})`);
+  }
+  if (only) {
+    console.log('Done (only one book).');
+    return;
   }
 
   const draft = await must(

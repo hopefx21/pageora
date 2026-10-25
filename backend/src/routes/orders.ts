@@ -5,6 +5,7 @@ import { AppError, check } from '../lib/errors.js';
 import { requireAuth } from '../middleware/auth.js';
 import { checkoutLimiter } from '../middleware/rateLimits.js';
 import { env } from '../config/env.js';
+import { paymentsEnabled } from '../payments/index.js';
 
 export const ordersRouter = Router();
 
@@ -13,6 +14,7 @@ const ERRORS: Record<string, [number, string]> = {
   TOO_MANY_ITEMS: [400, 'Please buy at most 20 books at a time.'],
   BOOK_UNAVAILABLE: [409, 'One or more books are no longer available. Please review your cart.'],
   ALREADY_OWNED: [409, 'You already own one or more of these books. Check your library.'],
+  FREE_BOOK: [409, 'Free books are added straight to your library: use "Get it free" on the book page.'],
   USER_NOT_FOUND: [401, 'Please sign in again.'],
 };
 
@@ -22,6 +24,8 @@ const ERRORS: Record<string, [number, string]> = {
  */
 ordersRouter.post('/', requireAuth, checkoutLimiter, async (req, res) => {
   const { book_ids } = z.object({ book_ids: z.array(z.string().uuid()).min(1).max(20) }).parse(req.body);
+  // No orders while purchases are switched off, so nobody ends up with an order they cannot pay.
+  if (!paymentsEnabled()) throw new AppError(503, 'PAYMENTS_DISABLED', 'Purchases are not open yet. Please check back soon.');
   const { data, error } = await db().rpc('create_pending_order', {
     p_user_id: req.user!.id,
     p_book_ids: book_ids,

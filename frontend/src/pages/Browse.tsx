@@ -20,6 +20,7 @@ export default function Browse() {
   const q = params.get('q') ?? '';
   const category = params.get('category') ?? '';
   const sort = params.get('sort') ?? 'newest';
+  const access = params.get('access') === 'free' ? 'free' : '';
   const page = Math.max(1, Number(params.get('page') ?? 1) || 1);
   const [draft, setDraft] = useState(q);
   useEffect(() => setDraft(q), [q]);
@@ -31,6 +32,7 @@ export default function Browse() {
   const query = new URLSearchParams({ sort, page: String(page), limit: String(PAGE_SIZE) });
   if (q) query.set('q', q);
   if (category) query.set('category', category);
+  if (access) query.set('access', access);
   const books = useApi<{ books: BookSummary[]; total: number }>(`/books?${query}`);
 
   const update = (patch: Record<string, string | null>) => {
@@ -82,6 +84,14 @@ export default function Browse() {
         </div>
         {cats.data && (
           <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+            <button
+              type="button"
+              onClick={() => update({ access: access ? null : 'free' })}
+              aria-pressed={!!access}
+              className={cx('shrink-0 rounded-full border px-3.5 py-1.5 text-sm transition-colors', access ? 'border-brown bg-brown text-white' : 'border-brown/40 text-brown-deep hover:border-brown')}
+            >
+              Free to read
+            </button>
             {[{ slug: '', name: 'All' }, ...cats.data.categories].map((c) => (
               <button
                 key={c.slug}

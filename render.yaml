@@ -1,0 +1,43 @@
+# Render Blueprint for the Pageora API (backend only; the frontend is deployed on Vercel).
+# Secrets are NOT stored here: every "sync: false" value is entered in the Render dashboard.
+services:
+  - type: web
+    name: pageora-api
+    runtime: node
+    rootDir: backend
+    region: frankfurt
+    plan: free # free instances sleep when idle (slow first request); use "starter" for launch
+    # --include=dev: NODE_ENV=production would otherwise skip TypeScript, which the build needs.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22.12.0"
+      - key: NODE_ENV
+        value: production
+      # Purchases are switched off until a real provider is approved and tested.
+      # Never "mock" here: the server refuses to start with mock payments in production.
+      - key: PAYMENT_PROVIDER
+        value: none
+      - key: ALLOW_DEMO_PURCHASES
+        value: "false"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DOWNLOAD_URL_TTL_SECONDS
+        value: "300"
+      - key: SUPABASE_URL
+        value: https://cqiaofoiphsntzbtukmx.supabase.co
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false # Pageora project secret key - paste in the dashboard only
+      - key: FRONTEND_URL
+        sync: false # e.g. https://pageora.vercel.app (comma-separate several)
+      - key: API_PUBLIC_URL
+        sync: false # e.g. https://pageora-api.onrender.com
+      - key: SUPPORT_EMAIL
+        sync: false # optional
+      - key: RESEND_API_KEY
+        sync: false # optional - transactional email
+      - key: EMAIL_FROM
+        sync: false # optional, e.g. Pageora <orders@your-domain>

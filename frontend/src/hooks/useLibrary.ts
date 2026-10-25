@@ -9,11 +9,11 @@ import type { LibraryItem, Order } from '../lib/types';
 export function useOwnedBookIds() {
   const { session } = useAuth();
   const lib = useApi<{ items: LibraryItem[] }>(session ? '/me/library' : null);
-  return { owned: new Set(lib.data?.items.map((i) => i.book.id) ?? []), loading: lib.loading };
+  return { owned: new Set(lib.data?.items.map((i) => i.book.id) ?? []), loading: lib.loading, reload: lib.reload };
 }
 
 export function useStoreConfig() {
-  return useApi<{ payment_provider: string; demo_purchases_enabled: boolean }>('/config');
+  return useApi<{ payment_provider: string; payments_enabled: boolean; test_payments: boolean; demo_purchases_enabled: boolean }>('/config');
 }
 
 /** Creates a pending order on the server (which sets the prices) and opens the checkout page. */
@@ -45,6 +45,34 @@ export function useStartCheckout() {
     [navigate, session],
   );
   return { start, busy, error };
+}
+
+/** Adds a free book to the signed-in reader's library (no payment). */
+export function useClaimFree(onDone: () => void) {
+  const navigate = useNavigate();
+  const { session } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const claim = useCallback(
+    async (bookId: string, returnTo: string) => {
+      setError(null);
+      if (!session) {
+        navigate(`/signin?next=${encodeURIComponent(returnTo)}`);
+        return;
+      }
+      setBusy(true);
+      try {
+        await api(`/me/library/${bookId}/claim`, { method: 'POST' });
+        onDone();
+      } catch (e) {
+        setError(errorMessage(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [navigate, session, onDone],
+  );
+  return { claim, busy, error };
 }
 
 /** Requests a fresh short-lived download link and starts the download. */

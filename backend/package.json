@@ -10,7 +10,8 @@
     "test": "vitest run",
     "seed:demo": "tsx --env-file-if-exists=.env scripts/seed-demo.ts",
     "test:e2e": "tsx --env-file-if-exists=.env scripts/e2e.ts",
-    "assets:sync": "tsx --env-file-if-exists=.env scripts/sync-book-assets.ts"
+    "assets:sync": "tsx --env-file-if-exists=.env scripts/sync-book-assets.ts",
+    "catalogue:plan": "tsx --env-file-if-exists=.env scripts/plan-launch-catalogue.ts"
   },
   "type": "module",
   "dependencies": {

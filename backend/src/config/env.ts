@@ -18,7 +18,8 @@ const schema = z
     SUPABASE_URL: z.string().url(),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(20),
 
-    PAYMENT_PROVIDER: z.enum(['flutterwave', 'mock']).default('mock'),
+    // 'none' = purchases switched off (free books still work). 'mock' = development test payments only.
+    PAYMENT_PROVIDER: z.enum(['flutterwave', 'mock', 'none']).default('mock'),
     FLUTTERWAVE_SECRET_KEY: z.string().optional(),
     FLUTTERWAVE_WEBHOOK_HASH: z.string().optional(),
     FLUTTERWAVE_API_BASE: z.string().url().default('https://api.flutterwave.com/v3'),

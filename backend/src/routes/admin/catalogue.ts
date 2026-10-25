@@ -100,6 +100,7 @@ export const bookFields = z.object({
   rights_notes: optionalText(2000),
   copyright_holder: optionalText(200),
   source: z.enum(['house', 'partner']).optional(),
+  access_type: z.enum(['paid', 'free']).optional(),
   author_ids: z.array(uuid).max(10).optional(),
 });
 
@@ -129,7 +130,7 @@ adminCatalogueRouter.patch('/books/:id', async (req, res) => {
   if (Object.keys(fields).length) {
     const { error } = await db().from('books').update(fields).eq('id', id);
     dbConflict(error, 'book');
-    if (error?.code === '23514') throw badRequest('A published book needs a price, cover, ebook file and rights clearance.');
+    if (error?.code === '23514') throw badRequest('Not allowed: a free book must have no price, and a published book needs a price (if paid), cover, ebook file, copyright owner and rights clearance.');
     check({ data: null, error }, 'update book');
   }
   if (author_ids) await setAuthors(id, author_ids);
@@ -142,7 +143,7 @@ adminCatalogueRouter.post('/books/:id/status', async (req, res) => {
   const id = uuid.parse(req.params.id);
   const { status } = z.object({ status: z.enum(['draft', 'published', 'unpublished', 'archived']) }).parse(req.body);
   const book = check(
-    await db().from('books').select('id, title, status, price_minor, cover_path, preview_path, assets_location, file_path, rights_cleared, copyright_holder, description, category_id, published_at, book_authors ( author_id )').eq('id', id).maybeSingle(),
+    await db().from('books').select('id, title, status, price_minor, access_type, cover_path, preview_path, assets_location, file_path, rights_cleared, copyright_holder, description, category_id, published_at, book_authors ( author_id )').eq('id', id).maybeSingle(),
     'book',
   );
   if (!book) throw notFound('Book not found.');
@@ -150,7 +151,8 @@ adminCatalogueRouter.post('/books/:id/status', async (req, res) => {
     const missing: string[] = [];
     if (!book.cover_path) missing.push('a cover image');
     if (!book.file_path) missing.push('the private ebook file');
-    if (!(book.price_minor > 0)) missing.push('a price above GH₵0');
+    if (book.access_type === 'paid' && !(book.price_minor > 0)) missing.push('a price above GH₵0');
+    if (book.access_type === 'free' && book.price_minor !== 0) missing.push('a price of GH₵0 (it is marked free)');
     if (!book.copyright_holder) missing.push('the copyright owner');
     if (!book.rights_cleared) missing.push('rights clearance confirmation');
     if (!book.description) missing.push('a description');

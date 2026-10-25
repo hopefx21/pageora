@@ -22,7 +22,9 @@ adminOpsRouter.get('/stats', async (_req, res) => {
     const { count: c } = await q;
     return c ?? 0;
   };
-  const paid = check(await db().from('orders').select('total_minor').eq('status', 'paid'), 'revenue') as { total_minor: number }[];
+  const paidAll = check(await db().from('orders').select('total_minor, is_test').eq('status', 'paid'), 'revenue') as { total_minor: number; is_test: boolean }[];
+  const paid = paidAll.filter((o) => !o.is_test);
+  const testPaid = paidAll.filter((o) => o.is_test);
   const [published, drafts, pending, openSubs, openSupport, failed30d, attention] = await Promise.all([
     count('books', (q) => q.eq('status', 'published')),
     count('books', (q) => q.in('status', ['draft', 'unpublished'])),
@@ -33,7 +35,7 @@ adminOpsRouter.get('/stats', async (_req, res) => {
     count('payment_events', (q) => q.in('outcome', ['mismatch', 'duplicate_payment_needs_review', 'paid_after_refund_needs_review'])),
   ]);
   const recent = check(
-    await db().from('orders').select('order_number, email, status, total_minor, created_at').order('created_at', { ascending: false }).limit(8),
+    await db().from('orders').select('order_number, email, status, total_minor, created_at, is_test').order('created_at', { ascending: false }).limit(8),
     'recent orders',
   );
   res.json({
@@ -42,6 +44,8 @@ adminOpsRouter.get('/stats', async (_req, res) => {
       draft_books: drafts,
       paid_orders: paid.length,
       revenue_minor: paid.reduce((s, o) => s + o.total_minor, 0),
+      test_paid_orders: testPaid.length,
+      test_value_minor: testPaid.reduce((s, o) => s + o.total_minor, 0),
       pending_orders: pending,
       failed_orders_30d: failed30d,
       open_submissions: openSubs,
@@ -60,7 +64,7 @@ adminOpsRouter.get('/orders', async (req, res) => {
     .parse(req.query);
   let query = db()
     .from('orders')
-    .select('id, order_number, email, status, total_minor, currency, created_at, paid_at, order_items ( title_snapshot )')
+    .select('id, order_number, email, status, total_minor, currency, created_at, paid_at, is_test, order_items ( title_snapshot )')
     .order('created_at', { ascending: false })
     .limit(300);
   if (status !== 'all') query = query.eq('status', status);
@@ -101,7 +105,8 @@ adminOpsRouter.post('/orders/:id/reverify', async (req, res) => {
   const results: { tx_ref: string; outcome: string }[] = [];
   for (const p of payments) {
     if (p.status === 'successful') continue;
-    const provider = providerByName(p.provider);
+    let provider;
+    try { provider = providerByName(p.provider); } catch { results.push({ tx_ref: p.tx_ref, outcome: 'provider_unavailable' }); continue; }
     const txn = await provider.verify({ txRef: p.tx_ref, providerTransactionId: p.provider_transaction_id ?? undefined });
     results.push({ tx_ref: p.tx_ref, outcome: txn ? await applyVerifiedTransaction(provider, txn) : 'not_found_at_provider' });
   }

@@ -13,13 +13,13 @@ import type { AdminAuthor, AdminBook, AdminCategory, Agreement } from './types';
 interface Form {
   title: string; slug: string; subtitle: string; description: string; contents: string;
   category_id: string; price: string; format: AdminBook['format']; page_count: string; language: string; isbn: string;
-  is_featured: boolean; source: 'house' | 'partner'; copyright_holder: string; rights_cleared: boolean; rights_notes: string;
+  is_featured: boolean; source: 'house' | 'partner'; access_type: 'paid' | 'free'; copyright_holder: string; rights_cleared: boolean; rights_notes: string;
   author_ids: string[];
 }
 
 const empty: Form = {
   title: '', slug: '', subtitle: '', description: '', contents: '', category_id: '', price: '', format: 'PDF',
-  page_count: '', language: 'English', isbn: '', is_featured: false, source: 'house', copyright_holder: '',
+  page_count: '', language: 'English', isbn: '', is_featured: false, source: 'house', access_type: 'paid', copyright_holder: '',
   rights_cleared: false, rights_notes: '', author_ids: [],
 };
 
@@ -28,7 +28,7 @@ function fromBook(b: AdminBook): Form {
     title: b.title, slug: b.slug, subtitle: b.subtitle ?? '', description: b.description ?? '', contents: b.contents ?? '',
     category_id: b.category_id ?? '', price: b.price_minor ? (b.price_minor / 100).toFixed(2) : '', format: b.format,
     page_count: b.page_count ? String(b.page_count) : '', language: b.language, isbn: b.isbn ?? '', is_featured: b.is_featured,
-    source: b.source, copyright_holder: b.copyright_holder ?? '', rights_cleared: b.rights_cleared, rights_notes: b.rights_notes ?? '',
+    source: b.source, access_type: b.access_type ?? 'paid', copyright_holder: b.copyright_holder ?? '', rights_cleared: b.rights_cleared, rights_notes: b.rights_notes ?? '',
     author_ids: b.authors.map((a) => a.id),
   };
 }
@@ -121,7 +121,7 @@ export default function AdminBookEditor() {
     const fe: Record<string, string> = {};
     if (!f.title.trim()) fe.title = 'Enter a title.';
     if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.slug)) fe.slug = 'Use lowercase letters, numbers and single hyphens.';
-    const price = f.price.trim() ? parseCedis(f.price) : 0;
+    const price = f.access_type === 'free' ? 0 : f.price.trim() ? parseCedis(f.price) : 0;
     if (price === null) fe.price = 'Enter a price like 29 or 29.50.';
     if (f.page_count && !/^\d+$/.test(f.page_count)) fe.page_count = 'Whole number of pages.';
     setErrors(fe);
@@ -130,7 +130,7 @@ export default function AdminBookEditor() {
       title: f.title.trim(), slug: f.slug, subtitle: f.subtitle, description: f.description, contents: f.contents,
       category_id: f.category_id || null, price_minor: price ?? 0, format: f.format,
       page_count: f.page_count ? Number(f.page_count) : null, language: f.language.trim() || 'English', isbn: f.isbn,
-      is_featured: f.is_featured, source: f.source, copyright_holder: f.copyright_holder, rights_cleared: f.rights_cleared,
+      is_featured: f.is_featured, source: f.source, access_type: f.access_type, copyright_holder: f.copyright_holder, rights_cleared: f.rights_cleared,
       rights_notes: f.rights_notes, author_ids: f.author_ids,
     };
     setSaving(true); setMsg(null);
@@ -187,7 +187,7 @@ export default function AdminBookEditor() {
   const checklist = b ? [
     { ok: !!b.cover_url, label: 'Cover image uploaded' },
     { ok: b.has_file, label: 'Private ebook file uploaded' },
-    { ok: b.price_minor > 0, label: 'Price above GH₵0' },
+    b.access_type === 'free' ? { ok: b.price_minor === 0, label: 'Free (no price)' } : { ok: b.price_minor > 0, label: 'Price above GH₵0' },
     { ok: !!b.description, label: 'Description' },
     { ok: !!b.category_id, label: 'Category' },
     { ok: b.authors.length > 0, label: 'At least one author' },
@@ -252,8 +252,12 @@ export default function AdminBookEditor() {
               </SelectField>
               <TextField label="Language" value={f.language} onChange={(e) => set('language', e.target.value)} maxLength={40} />
             </div>
+            <SelectField label="Access" value={f.access_type} onChange={(e) => { const v = e.target.value as Form['access_type']; set('access_type', v); if (v === 'free') set('price', ''); }} hint="Free books are added to a reader's library without payment. Paid books need a verified purchase.">
+              <option value="paid">Paid ebook</option>
+              <option value="free">Free to read</option>
+            </SelectField>
             <div className="grid gap-5 sm:grid-cols-3">
-              <TextField label="Price (GH₵)" inputMode="decimal" value={f.price} onChange={(e) => set('price', e.target.value)} error={errors.price} placeholder="29.00" hint={f.price && parseCedis(f.price) ? `Customers pay ${cedis(parseCedis(f.price)!)}` : 'Stored exactly; the server uses this price at checkout.'} />
+              <TextField label="Price (GH₵)" disabled={f.access_type === 'free'} inputMode="decimal" value={f.price} onChange={(e) => set('price', e.target.value)} error={errors.price} placeholder="29.00" hint={f.access_type === 'free' ? 'Free books have no price.' : f.price && parseCedis(f.price) ? `Customers pay ${cedis(parseCedis(f.price)!)}` : 'Stored exactly; the server uses this price at checkout.'} />
               <SelectField label="Format" value={f.format} onChange={(e) => set('format', e.target.value as Form['format'])}>
                 <option>PDF</option><option>EPUB</option><option>PDF &amp; EPUB</option>
               </SelectField>

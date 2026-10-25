@@ -4,7 +4,7 @@ import { db } from '../lib/supabase.js';
 import { AppError, check, conflict, must, notFound } from '../lib/errors.js';
 import { requireAuth } from '../middleware/auth.js';
 import { checkoutLimiter, verifyLimiter, webhookLimiter } from '../middleware/rateLimits.js';
-import { activeProvider, providerByName } from '../payments/index.js';
+import { activeProvider, paymentsEnabled, providerByName } from '../payments/index.js';
 import { mockSetOutcome } from '../payments/mock.js';
 import { applyVerifiedTransaction } from '../services/payments.js';
 import { randomCode } from '../lib/crypto.js';
@@ -20,6 +20,7 @@ const statusPageUrl = (orderNumber: string) => `${primaryFrontendUrl()}/checkout
 /** Starts a payment for one of the signed-in customer's own orders. */
 paymentsRouter.post('/initialize', requireAuth, checkoutLimiter, async (req, res) => {
   const { order_number } = z.object({ order_number: z.string().min(5).max(40) }).parse(req.body);
+  if (!paymentsEnabled()) throw new AppError(503, 'PAYMENTS_DISABLED', 'Purchases are not open yet. Please check back soon.');
   const order = check(
     await db()
       .from('orders')
@@ -94,9 +95,12 @@ paymentsRouter.post('/verify', requireAuth, verifyLimiter, async (req, res) => {
   const latest = payments[0];
   let orderStatus: string = order.status;
   if (latest && order.status !== 'paid' && order.status !== 'refunded') {
-    const provider = providerByName(latest.provider);
-    const txn = await provider.verify({ txRef: latest.tx_ref, providerTransactionId: body.transaction_id });
-    if (txn) {
+    // The payment's provider may be unavailable here (e.g. an old test payment on a production server):
+    // then we report the stored status instead of verifying.
+    let provider = null;
+    try { provider = providerByName(latest.provider); } catch { provider = null; }
+    const txn = provider ? await provider.verify({ txRef: latest.tx_ref, providerTransactionId: body.transaction_id }) : null;
+    if (provider && txn) {
       await applyVerifiedTransaction(provider, txn);
       const fresh = must(await db().from('orders').select('status').eq('id', order.id).single(), 'order status');
       orderStatus = fresh.status;

@@ -22,7 +22,7 @@ export function BookCard({ book, priority }: { book: BookSummary; priority?: boo
         </h3>
         <p className="mt-0.5 text-sm text-muted">{author}</p>
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
-          <span className="font-medium">{cedis(book.price_minor)}</span>
+          <span className="font-medium">{book.access_type === 'free' ? 'Free' : cedis(book.price_minor)}</span>
           <span className="text-xs text-muted">· {book.format}</span>
           {book.is_demo && <DemoBadge className="ml-auto" />}
         </div>

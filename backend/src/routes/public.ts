@@ -25,6 +25,10 @@ publicRouter.get('/config', (_req, res) => {
   // Non-secret settings the storefront needs to show the right messages.
   res.json({
     payment_provider: env().PAYMENT_PROVIDER,
+    // Purchases can be made (false while PAYMENT_PROVIDER=none).
+    payments_enabled: env().PAYMENT_PROVIDER !== 'none',
+    // Payments are simulated: no real money moves.
+    test_payments: env().PAYMENT_PROVIDER === 'mock',
     demo_purchases_enabled: env().ALLOW_DEMO_PURCHASES,
   });
 });
@@ -55,6 +59,7 @@ const listQuery = z.object({
   category: z.string().max(80).optional(),
   sort: z.enum(['newest', 'price_asc', 'price_desc', 'title']).default('newest'),
   featured: z.enum(['1', 'true']).optional(),
+  access: z.enum(['free', 'paid']).optional(),
   page: z.coerce.number().int().min(1).max(500).default(1),
   limit: z.coerce.number().int().min(1).max(48).default(24),
 });
@@ -69,6 +74,7 @@ publicRouter.get('/books', async (req, res) => {
     query = query.eq('category_id', cat.id);
   }
   if (p.featured) query = query.eq('is_featured', true);
+  if (p.access) query = query.eq('access_type', p.access);
 
   const q = p.q ? sanitizeSearch(p.q) : '';
   if (q) {

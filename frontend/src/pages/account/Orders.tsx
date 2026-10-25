@@ -42,6 +42,7 @@ export default function Orders() {
                   </div>
                   <div className="flex items-center gap-3">
                     <Badge tone={s.tone}>{s.label}</Badge>
+                    {o.is_test && <Badge tone="warning">Test payment — no money charged</Badge>}
                     <span className="font-medium">{cedis(o.total_minor)}</span>
                   </div>
                 </div>

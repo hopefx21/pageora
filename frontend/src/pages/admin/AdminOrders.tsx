@@ -7,7 +7,7 @@ import type { OrderStatus } from '../../lib/types';
 import { Badge, EmptyState, ErrorState, Spinner, cx } from '../../components/ui';
 import { AdminHeader, ORDER_TONE, tableClass, tdClass, thClass } from './AdminLayout';
 
-interface Row { id: string; order_number: string; email: string; status: OrderStatus; total_minor: number; created_at: string; paid_at: string | null; order_items: { title_snapshot: string }[] }
+interface Row { id: string; is_test: boolean; order_number: string; email: string; status: OrderStatus; total_minor: number; created_at: string; paid_at: string | null; order_items: { title_snapshot: string }[] }
 const FILTERS = ['all', 'paid', 'pending', 'failed', 'cancelled', 'refunded'] as const;
 
 export default function AdminOrders() {
@@ -36,7 +36,7 @@ export default function AdminOrders() {
                   <td className={tdClass}><p className="font-medium">{o.order_number}</p><p className="text-xs text-muted">{formatDateTime(o.created_at)}</p></td>
                   <td className={tdClass + ' text-sm'}>{o.email}</td>
                   <td className={tdClass + ' text-sm'}>{o.order_items.map((i) => i.title_snapshot).join(', ')}</td>
-                  <td className={tdClass}><Badge tone={ORDER_TONE[o.status]}>{o.status}</Badge></td>
+                  <td className={tdClass}><Badge tone={ORDER_TONE[o.status]}>{o.status}</Badge>{o.is_test && <Badge tone="warning" className="ml-1">Test — no money</Badge>}</td>
                   <td className={tdClass}>{cedis(o.total_minor)}</td>
                 </tr>
               ))}

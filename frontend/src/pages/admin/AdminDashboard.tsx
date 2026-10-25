@@ -9,6 +9,7 @@ import { AdminHeader, ORDER_TONE } from './AdminLayout';
 
 interface Stats {
   published_books: number; draft_books: number; paid_orders: number; revenue_minor: number; pending_orders: number;
+  test_paid_orders: number; test_value_minor: number;
   failed_orders_30d: number; open_submissions: number; open_support: number; payments_needing_review: number;
 }
 
@@ -24,7 +25,7 @@ const STEPS = [
 
 export default function AdminDashboard() {
   useDocumentMeta('Admin dashboard', null, { noindex: true });
-  const { data, error, loading, reload } = useApi<{ stats: Stats; recent_orders: { order_number: string; email: string; status: OrderStatus; total_minor: number; created_at: string }[] }>('/admin/stats');
+  const { data, error, loading, reload } = useApi<{ stats: Stats; recent_orders: { order_number: string; email: string; status: OrderStatus; total_minor: number; created_at: string; is_test: boolean }[] }>('/admin/stats');
 
   if (loading) return <Spinner />;
   if (error) return <ErrorState message={error.message} onRetry={reload} />;
@@ -33,8 +34,9 @@ export default function AdminDashboard() {
     { label: 'Published books', value: s.published_books, to: '/admin/books?status=published' },
     { label: 'Drafts & unpublished', value: s.draft_books, to: '/admin/books?status=draft' },
     { label: 'Open submissions', value: s.open_submissions, to: '/admin/submissions' },
-    { label: 'Paid orders', value: s.paid_orders, to: '/admin/orders?status=paid' },
-    { label: 'Revenue (paid orders)', value: cedis(s.revenue_minor), to: '/admin/orders?status=paid' },
+    { label: 'Paid orders (real money)', value: s.paid_orders, to: '/admin/orders?status=paid' },
+    { label: 'Revenue (real money only)', value: cedis(s.revenue_minor), to: '/admin/orders?status=paid' },
+    { label: 'Test orders (no money)', value: `${s.test_paid_orders} · ${cedis(s.test_value_minor)}`, to: '/admin/orders?status=paid' },
     { label: 'Open messages', value: s.open_support, to: '/admin/messages' },
   ];
 
@@ -77,7 +79,7 @@ export default function AdminDashboard() {
                     <span className="font-medium">{o.order_number}</span>
                     <span className="block text-sm text-muted">{o.email} · {formatDateTime(o.created_at)}</span>
                   </span>
-                  <span className="flex items-center gap-3"><Badge tone={ORDER_TONE[o.status]}>{o.status}</Badge>{cedis(o.total_minor)}</span>
+                  <span className="flex items-center gap-3">{o.is_test && <Badge tone="warning">Test</Badge>}<Badge tone={ORDER_TONE[o.status]}>{o.status}</Badge>{cedis(o.total_minor)}</span>
                 </li>
               ))}
             </ul>

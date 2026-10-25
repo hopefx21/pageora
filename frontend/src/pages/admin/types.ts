@@ -19,6 +19,7 @@ export interface AdminBook {
   rights_notes: string | null;
   copyright_holder: string | null;
   source: 'house' | 'partner';
+  access_type: 'paid' | 'free';
   /** Where the cover/preview live: public buckets only while published. */
   assets_location: 'public' | 'private';
   assets_need_sync: boolean;

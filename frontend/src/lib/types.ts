@@ -14,6 +14,7 @@ export interface PublicAuthor {
 
 export interface BookSummary {
   id: string;
+  access_type: 'paid' | 'free';
   slug: string;
   title: string;
   subtitle: string | null;
@@ -54,11 +55,14 @@ export interface Order {
   created_at?: string;
   paid_at?: string | null;
   latest_payment_status?: string | null;
+  /** Paid through the development mock provider: no real money. */
+  is_test?: boolean;
   items: OrderItem[];
 }
 
 export interface LibraryItem {
   granted_at: string;
+  source: 'purchase' | 'free';
   order_number: string | null;
   book: {
     id: string;

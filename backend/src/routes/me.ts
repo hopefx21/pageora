@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { db } from '../lib/supabase.js';
 import { check, notFound } from '../lib/errors.js';
 import { requireAuth } from '../middleware/auth.js';
+import { AppError } from '../lib/errors.js';
+import { checkoutLimiter } from '../middleware/rateLimits.js';
 import { assetUrl, BUYER_LINK_SECONDS, type AssetLocation } from '../services/bookAssets.js';
 
 /** Cover for a book this customer owns or ordered: public URL, or a 1-hour private link if the book is no longer published. */
@@ -28,7 +30,7 @@ meRouter.get('/library', async (req, res) => {
     await db()
       .from('entitlements')
       .select(
-        `granted_at, order:orders ( order_number ),
+        `granted_at, source, order:orders ( order_number ),
          book:books ( id, slug, title, subtitle, format, cover_path, assets_location, file_path, status,
            book_authors ( position, author:authors ( display_name ) ) )`,
       )
@@ -42,6 +44,8 @@ meRouter.get('/library', async (req, res) => {
       .filter((r) => r.book)
       .map(async (r) => ({
         granted_at: r.granted_at,
+        // 'free' = claimed without payment; 'purchase' = bought.
+        source: r.source,
         order_number: r.order?.order_number ?? null,
         book: {
           id: r.book.id,
@@ -62,7 +66,7 @@ meRouter.get('/library', async (req, res) => {
   });
 });
 
-const ORDER_COLUMNS = `id, order_number, status, currency, total_minor, created_at, paid_at,
+const ORDER_COLUMNS = `id, order_number, status, currency, total_minor, created_at, paid_at, is_test,
   order_items ( book_id, title_snapshot, price_minor_snapshot, book:books ( slug, status, cover_path, assets_location ) ),
   payments ( status, provider, created_at )`;
 
@@ -75,6 +79,8 @@ async function mapOrder(o: Record<string, any>) {
     total_minor: o.total_minor,
     created_at: o.created_at,
     paid_at: o.paid_at,
+    // A test (mock) payment: no real money was received.
+    is_test: !!o.is_test,
     latest_payment_status: payments[0]?.status ?? null,
     items: await Promise.all(((o.order_items ?? []) as any[]).map(async (i) => ({
       book_id: i.book_id,
@@ -86,6 +92,18 @@ async function mapOrder(o: Record<string, any>) {
     }))),
   };
 }
+
+/** Adds a FREE published book to the reader's library. No order or payment is created. */
+meRouter.post('/library/:bookId/claim', checkoutLimiter, async (req, res) => {
+  const bookId = z.string().uuid().safeParse(req.params.bookId);
+  if (!bookId.success) throw notFound('Book not found.');
+  const { data, error } = await db().rpc('claim_free_book', { p_user_id: req.user!.id, p_book_id: bookId.data });
+  if (error?.message.includes('NOT_FREE')) throw new AppError(409, 'NOT_FREE', 'This book is not free. Buy it to add it to your library.');
+  if (error?.message.includes('BOOK_UNAVAILABLE')) throw notFound('Book not found.');
+  check({ data, error }, 'claim free book');
+  // The database function records the claim in the audit log.
+  res.status(data === 'added' ? 201 : 200).json({ result: data });
+});
 
 meRouter.get('/orders', async (req, res) => {
   const rows = check(

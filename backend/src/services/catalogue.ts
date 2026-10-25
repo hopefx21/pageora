@@ -3,14 +3,14 @@ import { publicFileUrl } from '../lib/supabase.js';
 /** Columns that are safe to show publicly. Never include file_path or rights notes here. */
 export const PUBLIC_BOOK_COLUMNS = `
   id, slug, title, subtitle, price_minor, currency, format, page_count, language,
-  cover_path, is_featured, is_demo, published_at,
+  cover_path, is_featured, is_demo, published_at, access_type,
   category:categories ( slug, name ),
   book_authors ( credit, position, author:authors ( slug, display_name ) )
 `;
 
 export const PUBLIC_BOOK_DETAIL_COLUMNS = `
   id, slug, title, subtitle, description, contents, price_minor, currency, format, page_count, language,
-  cover_path, preview_path, is_featured, is_demo, published_at, category_id,
+  cover_path, preview_path, is_featured, is_demo, published_at, category_id, access_type,
   category:categories ( slug, name ),
   book_authors ( credit, position, author:authors ( slug, display_name, bio, is_demo ) )
 `;
@@ -26,6 +26,8 @@ export interface PublicAuthor {
 
 export interface BookSummary {
   id: string;
+  /** 'free' books are added to a reader's library without payment. */
+  access_type: 'paid' | 'free';
   slug: string;
   title: string;
   subtitle: string | null;
@@ -63,6 +65,7 @@ function mapAuthors(row: Row, withBio = false): PublicAuthor[] {
 export function toSummary(row: Row): BookSummary {
   return {
     id: row.id,
+    access_type: row.access_type === 'free' ? 'free' : 'paid',
     slug: row.slug,
     title: row.title,
     subtitle: row.subtitle ?? null,

@@ -16,7 +16,7 @@ export default function Library() {
   return (
     <div className="container-page">
       <PageHeader eyebrow="Your books" title="My library">
-        Everything you've bought, ready to download. Each download link is created fresh and expires after a few minutes — just click again whenever you need it.
+        Everything you've bought or added free, ready to download. Each download link is created fresh and expires after a few minutes — just click again whenever you need it.
       </PageHeader>
       {dl.error && <Alert tone="error" className="mt-6">{dl.error}</Alert>}
       {loading ? (
@@ -31,7 +31,7 @@ export default function Library() {
         </div>
       ) : (
         <ul className="mt-10 grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
-          {data.items.map(({ book, granted_at, order_number }) => (
+          {data.items.map(({ book, granted_at, order_number, source }) => (
             <li key={book.id} className="flex gap-5">
               <div className="w-28 shrink-0">
                 <BookCover title={book.title} author={book.authors.join(', ')} src={book.cover_url} size="sm" />
@@ -41,7 +41,7 @@ export default function Library() {
                   {book.listing_available ? <Link to={`/books/${book.slug}`} className="hover:text-brown-deep">{book.title}</Link> : book.title}
                 </h2>
                 <p className="text-sm text-muted">{book.authors.join(', ')}</p>
-                <p className="mt-1 text-xs text-muted">{book.format} · Added {formatDate(granted_at)}</p>
+                <p className="mt-1 text-xs text-muted">{book.format} · {source === 'free' ? 'Free' : 'Bought'} · Added {formatDate(granted_at)}</p>
                 {order_number && <p className="text-xs text-muted">Order {order_number}</p>}
                 <div className="mt-auto pt-3">
                   {book.file_available ? (

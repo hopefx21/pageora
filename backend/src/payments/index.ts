@@ -1,10 +1,18 @@
 import { env } from '../config/env.js';
 import { flutterwave } from './flutterwave.js';
 import { mock } from './mock.js';
+import { AppError } from '../lib/errors.js';
 import type { PaymentProvider, ProviderName } from './types.js';
 
+/** False when PAYMENT_PROVIDER=none: paid books are listed but cannot be bought yet. */
+export function paymentsEnabled(): boolean {
+  return env().PAYMENT_PROVIDER !== 'none';
+}
+
 export function activeProvider(): PaymentProvider {
-  return providerByName(env().PAYMENT_PROVIDER);
+  const name = env().PAYMENT_PROVIDER;
+  if (name === 'none') throw new AppError(503, 'PAYMENTS_DISABLED', 'Purchases are not open yet. Please check back soon.');
+  return providerByName(name);
 }
 
 export function providerByName(name: ProviderName): PaymentProvider {
