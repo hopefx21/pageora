@@ -283,6 +283,8 @@ async function seed() {
             rights_notes: RIGHTS_NOTE,
             // Required by the database for published books (migration 20261025000100).
             copyright_holder: 'Pageora (demonstration content)',
+            // Published, so its cover/preview live in the public buckets (migration 20261025000200).
+            assets_location: 'public',
             source: AUTHORS.find((x) => x.slug === b.author)!.is_house ? 'house' : 'partner',
             published_at: new Date().toISOString(),
           },
@@ -362,8 +364,10 @@ async function remove() {
   if (authorIds.length) await maybe(db.from('authors').delete().in('id', authorIds), 'delete authors');
   for (const b of books) {
     const base = `demo/${b.slug}`;
+    // Covers/previews may be in the public buckets or, if the book was unpublished, the private one.
     await db.storage.from('covers').remove([`${base}/cover.svg`]);
     await db.storage.from('previews').remove([`${base}/preview.pdf`]);
+    await db.storage.from('withdrawn-assets').remove([`${base}/cover.svg`, `${base}/preview.pdf`]);
     await db.storage.from('ebooks').remove([`${base}/ebook.pdf`]);
   }
   console.log(`Removed ${books.length} demo book(s) and ${authorIds.length} demo author(s).`);

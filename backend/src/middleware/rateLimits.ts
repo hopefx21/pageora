@@ -13,3 +13,8 @@ export const checkoutLimiter = rateLimit({ ...common, windowMs: 60_000, limit: 1
 export const verifyLimiter = rateLimit({ ...common, windowMs: 60_000, limit: 30, keyGenerator: userOrIp });
 export const downloadLimiter = rateLimit({ ...common, windowMs: 10 * 60_000, limit: 30, keyGenerator: userOrIp });
 export const webhookLimiter = rateLimit({ ...common, windowMs: 60_000, limit: 300 });
+// Manuscript submissions carry up to 25 MB each: keep them rare per address.
+// (Counts are per server process and reset on restart; see docs for a shared store before scaling out.)
+const envLimit = (name: string, fallback: number) => () => Number(process.env[name]) || fallback;
+export const submissionHourlyLimiter = rateLimit({ ...common, windowMs: 60 * 60_000, limit: envLimit('SUBMISSIONS_PER_HOUR', 3) });
+export const submissionDailyLimiter = rateLimit({ ...common, windowMs: 24 * 60 * 60_000, limit: envLimit('SUBMISSIONS_PER_DAY', 10) });

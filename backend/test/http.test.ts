@@ -15,6 +15,9 @@ beforeAll(async () => {
     FLUTTERWAVE_SECRET_KEY: 'FLWSECK_TEST-unit',
     FLUTTERWAVE_WEBHOOK_HASH: 'unit-test-webhook-hash-123',
     FRONTEND_URL: 'http://localhost:5173',
+    // The real limits (3/hour, 10/day) are tested in submission-limits.test.ts.
+    SUBMISSIONS_PER_HOUR: '1000',
+    SUBMISSIONS_PER_DAY: '1000',
   });
   const { createApp } = await import('../src/app.js');
   app = createApp() as Express;
@@ -113,6 +116,9 @@ describe('security headers and CORS', () => {
   });
 });
 
+// A small but complete, harmless PDF (over the 1 KB minimum).
+const GOOD_PDF = Buffer.from('%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n% ' + 'manuscript text '.repeat(80) + '\ntrailer << /Root 1 0 R >>\n%%EOF\n', 'latin1');
+
 describe('author submission upload', () => {
   const valid = {
     full_name: 'Test Author',
@@ -149,9 +155,21 @@ describe('author submission upload', () => {
   });
   it('rejects a cover that is not an image', async () => {
     const res = await form(valid)
-      .attach('manuscript', Buffer.from('%PDF-1.4 test'), 'book.pdf')
+      .attach('manuscript', GOOD_PDF, 'book.pdf')
       .attach('cover', Buffer.from('%PDF-1.4 not an image'), 'cover.jpg');
     expect(res.status).toBe(400);
     expect(res.body.error.details.field).toBe('cover');
+  });
+  it('rejects an almost empty manuscript', async () => {
+    const res = await form(valid).attach('manuscript', Buffer.from('%PDF-1.4\n%%EOF'), 'book.pdf');
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('FILE_TOO_SMALL');
+  });
+  it('rejects a PDF containing JavaScript before storing anything', async () => {
+    const bad = Buffer.from(GOOD_PDF.toString('latin1').replace('/Type /Catalog', '/Type /Catalog /OpenAction << /S /JavaScript /JS (app.alert(1)) >>'), 'latin1');
+    const res = await form(valid).attach('manuscript', bad, 'book.pdf');
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('UNSAFE_FILE');
+    expect(res.body.error.details.field).toBe('manuscript');
   });
 });

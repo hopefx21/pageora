@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { db, publicFileUrl } from '../../lib/supabase.js';
+import { db } from '../../lib/supabase.js';
 import { AppError, badRequest, check, conflict, must, notFound } from '../../lib/errors.js';
 import { audit } from '../../lib/audit.js';
 import { detectFileType, MIME, type DetectedType } from '../../lib/files.js';
+import { inspectFile } from '../../lib/inspect.js';
 import { PUBLIC_BOOK_DETAIL_COLUMNS, toDetail } from '../../services/catalogue.js';
+import { ADMIN_LINK_SECONDS, assetUrl, bucketFor, moveBookAssets, requiredLocation, type AssetLocation } from '../../services/bookAssets.js';
 
 export const adminCatalogueRouter = Router();
 
@@ -30,12 +32,16 @@ function dbConflict(error: { code?: string; message: string } | null, what: stri
 const ADMIN_BOOK_COLUMNS = `*, category:categories ( id, slug, name ),
   book_authors ( credit, position, author:authors ( id, slug, display_name ) )`;
 
-function mapAdminBook(b: Record<string, any>) {
+async function mapAdminBook(b: Record<string, any>) {
   const { book_authors, ...rest } = b;
+  const loc = (b.assets_location ?? 'public') as AssetLocation;
   return {
     ...rest,
-    cover_url: publicFileUrl('covers', b.cover_path),
-    preview_url: publicFileUrl('previews', b.preview_path),
+    // Private covers/previews are shown to admins through short-lived links.
+    cover_url: await assetUrl('cover', b.cover_path, loc, ADMIN_LINK_SECONDS),
+    preview_url: await assetUrl('preview', b.preview_path, loc, ADMIN_LINK_SECONDS),
+    // True when the files are not where the book's status requires (e.g. hidden book, public files).
+    assets_need_sync: loc !== requiredLocation(b.status),
     has_file: !!b.file_path,
     file_name: b.file_path ? String(b.file_path).split('/').pop() : null,
     authors: ((book_authors ?? []) as any[])
@@ -52,22 +58,27 @@ adminCatalogueRouter.get('/books', async (req, res) => {
   if (status !== 'all') query = query.eq('status', status);
   if (q) query = query.ilike('title', `%${q.replace(/[%_]/g, '')}%`);
   const rows = check(await query, 'admin books') as Record<string, any>[];
-  res.json({ books: rows.map(mapAdminBook) });
+  res.json({ books: await Promise.all(rows.map(mapAdminBook)) });
 });
 
 /** Shows any book (including drafts) exactly as its public page would, for checking before publishing. */
 adminCatalogueRouter.get('/books/:id/preview', async (req, res) => {
   const id = uuid.parse(req.params.id);
-  const row = check(await db().from('books').select(`${PUBLIC_BOOK_DETAIL_COLUMNS}, status`).eq('id', id).maybeSingle(), 'preview') as Record<string, any> | null;
+  const row = check(await db().from('books').select(`${PUBLIC_BOOK_DETAIL_COLUMNS}, status, assets_location`).eq('id', id).maybeSingle(), 'preview') as Record<string, any> | null;
   if (!row) throw notFound('Book not found.');
-  res.json({ book: toDetail(row), status: row.status, related: [] });
+  const book = toDetail(row);
+  if (row.assets_location === 'private') {
+    book.cover_url = await assetUrl('cover', row.cover_path, 'private', ADMIN_LINK_SECONDS);
+    book.preview_url = await assetUrl('preview', row.preview_path, 'private', ADMIN_LINK_SECONDS);
+  }
+  res.json({ book, status: row.status, related: [] });
 });
 
 adminCatalogueRouter.get('/books/:id', async (req, res) => {
   const id = uuid.parse(req.params.id);
   const row = check(await db().from('books').select(ADMIN_BOOK_COLUMNS).eq('id', id).maybeSingle(), 'admin book');
   if (!row) throw notFound('Book not found.');
-  res.json({ book: mapAdminBook(row) });
+  res.json({ book: await mapAdminBook(row) });
 });
 
 export const bookFields = z.object({
@@ -131,7 +142,7 @@ adminCatalogueRouter.post('/books/:id/status', async (req, res) => {
   const id = uuid.parse(req.params.id);
   const { status } = z.object({ status: z.enum(['draft', 'published', 'unpublished', 'archived']) }).parse(req.body);
   const book = check(
-    await db().from('books').select('id, title, status, price_minor, cover_path, file_path, rights_cleared, copyright_holder, description, category_id, published_at, book_authors ( author_id )').eq('id', id).maybeSingle(),
+    await db().from('books').select('id, title, status, price_minor, cover_path, preview_path, assets_location, file_path, rights_cleared, copyright_holder, description, category_id, published_at, book_authors ( author_id )').eq('id', id).maybeSingle(),
     'book',
   );
   if (!book) throw notFound('Book not found.');
@@ -147,6 +158,12 @@ adminCatalogueRouter.post('/books/:id/status', async (req, res) => {
     if (!(book.book_authors as unknown[]).length) missing.push('at least one author');
     if (missing.length) throw new AppError(422, 'NOT_READY', `Before publishing, add ${missing.join(', ')}.`, { missing });
   }
+  // Publishing: make the cover/preview public FIRST. If that fails, the book stays unpublished.
+  if (status === 'published') {
+    const moved = await moveBookAssets(book as any, 'public');
+    if (!moved.ok) throw new AppError(502, 'ASSET_MOVE_FAILED', 'Could not make the cover and preview public, so the book was not published. Please try again.');
+    if (moved.moved.length) await audit(req.user!.id, 'book.assets_restored', 'book', id, { moved: moved.moved });
+  }
   check(
     await db()
       .from('books')
@@ -154,20 +171,43 @@ adminCatalogueRouter.post('/books/:id/status', async (req, res) => {
       .eq('id', id),
     'set status',
   );
+  // Hiding: the book is already out of the store; now take its cover/preview out of public storage.
+  let assets: { ok: boolean; warning?: string } = { ok: true };
+  if (status !== 'published') {
+    const moved = await moveBookAssets(book as any, 'private');
+    if (!moved.ok) {
+      assets = { ok: false, warning: 'The book is hidden from the store, but its cover and preview could not be made private yet. Use "Make files private" to try again.' };
+      await audit(req.user!.id, 'book.assets_withdraw_failed', 'book', id, { failed: moved.failed });
+    } else if (moved.moved.length) {
+      await audit(req.user!.id, 'book.assets_withdrawn', 'book', id, { moved: moved.moved });
+    }
+  }
   await audit(req.user!.id, `book.${status}`, 'book', id, { from: book.status, to: status, title: book.title });
-  res.json({ ok: true, status });
+  res.json({ ok: true, status, assets });
+});
+
+/** Puts a book's cover/preview where its status requires (retry after a failed move, or tidy older books). */
+adminCatalogueRouter.post('/books/:id/assets/sync', async (req, res) => {
+  const id = uuid.parse(req.params.id);
+  const book = check(await db().from('books').select('id, status, cover_path, preview_path, assets_location').eq('id', id).maybeSingle(), 'book') as Record<string, any> | null;
+  if (!book) throw notFound('Book not found.');
+  const target = requiredLocation(book.status);
+  const moved = await moveBookAssets(book as any, target);
+  if (!moved.ok) throw new AppError(502, 'ASSET_MOVE_FAILED', 'Could not move the files. Please try again.', { failed: moved.failed });
+  if (moved.moved.length) await audit(req.user!.id, target === 'private' ? 'book.assets_withdrawn' : 'book.assets_restored', 'book', id, { moved: moved.moved });
+  res.json({ ok: true, location: target, moved: moved.moved });
 });
 
 adminCatalogueRouter.delete('/books/:id', async (req, res) => {
   const id = uuid.parse(req.params.id);
-  const book = check(await db().from('books').select('status, cover_path, preview_path, file_path').eq('id', id).maybeSingle(), 'book');
+  const book = check(await db().from('books').select('status, cover_path, preview_path, file_path, assets_location').eq('id', id).maybeSingle(), 'book');
   if (!book) throw notFound('Book not found.');
   if (book.status !== 'draft') throw conflict('Only drafts can be deleted. Archive published books instead.', 'NOT_DRAFT');
   const { error } = await db().from('books').delete().eq('id', id);
   if (error?.code === '23503') throw conflict('This book has orders and cannot be deleted. Archive it instead.', 'IN_USE');
   check({ data: null, error }, 'delete book');
-  if (book.cover_path) await db().storage.from('covers').remove([book.cover_path]);
-  if (book.preview_path) await db().storage.from('previews').remove([book.preview_path]);
+  if (book.cover_path) await db().storage.from(bucketFor('cover', book.assets_location)).remove([book.cover_path]);
+  if (book.preview_path) await db().storage.from(bucketFor('preview', book.assets_location)).remove([book.preview_path]);
   if (book.file_path) await db().storage.from('ebooks').remove([book.file_path]);
   await audit(req.user!.id, 'book.deleted', 'book', id);
   res.json({ ok: true });
@@ -178,9 +218,9 @@ adminCatalogueRouter.delete('/books/:id', async (req, res) => {
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024, files: 1 } });
 
 const KINDS = {
-  cover: { bucket: 'covers', column: 'cover_path', allowed: ['jpg', 'png', 'webp'] as DetectedType[], max: 5 * 1024 * 1024 },
-  preview: { bucket: 'previews', column: 'preview_path', allowed: ['pdf'] as DetectedType[], max: 15 * 1024 * 1024 },
-  ebook: { bucket: 'ebooks', column: 'file_path', allowed: ['pdf', 'epub'] as DetectedType[], max: 50 * 1024 * 1024 },
+  cover: { column: 'cover_path', allowed: ['jpg', 'png', 'webp'] as DetectedType[], max: 5 * 1024 * 1024 },
+  preview: { column: 'preview_path', allowed: ['pdf'] as DetectedType[], max: 15 * 1024 * 1024 },
+  ebook: { column: 'file_path', allowed: ['pdf', 'epub'] as DetectedType[], max: 50 * 1024 * 1024 },
 } as const;
 
 adminCatalogueRouter.post('/books/:id/files/:kind', upload.single('file'), async (req, res) => {
@@ -194,19 +234,25 @@ adminCatalogueRouter.post('/books/:id/files/:kind', upload.single('file'), async
   if (!type || !cfg.allowed.includes(type)) {
     throw badRequest(`Please upload a ${cfg.allowed.map((t) => t.toUpperCase()).join(' or ')} file.`, 'BAD_FILE_TYPE');
   }
+  // Customers download ebooks and previews: refuse scripts, embedded programs and similar.
+  const inspection = inspectFile(file.buffer, type);
+  if (!inspection.ok) throw badRequest(inspection.reason, 'UNSAFE_FILE');
 
-  const book = check(await db().from('books').select(`id, ${cfg.column}`).eq('id', id).maybeSingle(), 'book');
+  const book = check(await db().from('books').select(`id, assets_location, ${cfg.column}`).eq('id', id).maybeSingle(), 'book') as Record<string, any> | null;
   if (!book) throw notFound('Book not found.');
-  const oldPath = (book as Record<string, any>)[cfg.column] as string | null;
+  const oldPath = book[cfg.column] as string | null;
+  // Covers/previews go to the bucket matching where this book's files currently live.
+  const bucket = kind === 'ebook' ? 'ebooks' : bucketFor(kind, book.assets_location);
 
   const path = `${id}/${kind}-${Date.now()}.${type}`;
-  const up = await db().storage.from(cfg.bucket).upload(path, file.buffer, { contentType: MIME[type], upsert: false, cacheControl: kind === 'ebook' ? '0' : '31536000' });
+  // Short cache time for public files, so an unpublish is not undone by long-lived caches.
+  const up = await db().storage.from(bucket).upload(path, file.buffer, { contentType: MIME[type], upsert: false, cacheControl: kind === 'ebook' ? '0' : '3600' });
   if (up.error) throw new AppError(502, 'STORAGE_ERROR', 'The upload failed. Please try again.');
 
   const update: Record<string, unknown> = { [cfg.column]: path };
   if (kind === 'ebook') update.file_size_bytes = file.size;
   check(await db().from('books').update(update).eq('id', id), 'save file path');
-  if (oldPath && oldPath !== path) await db().storage.from(cfg.bucket).remove([oldPath]);
+  if (oldPath && oldPath !== path) await db().storage.from(bucket).remove([oldPath]);
   await audit(req.user!.id, `book.file_uploaded`, 'book', id, { kind, size: file.size, type });
   res.status(201).json({ ok: true, kind });
 });
@@ -215,7 +261,7 @@ adminCatalogueRouter.delete('/books/:id/files/:kind', async (req, res) => {
   const id = uuid.parse(req.params.id);
   const kind = z.enum(['cover', 'preview', 'ebook']).parse(req.params.kind);
   const cfg = KINDS[kind];
-  const book = check(await db().from('books').select(`status, ${cfg.column}`).eq('id', id).maybeSingle(), 'book') as Record<string, any> | null;
+  const book = check(await db().from('books').select(`status, assets_location, ${cfg.column}`).eq('id', id).maybeSingle(), 'book') as Record<string, any> | null;
   if (!book) throw notFound('Book not found.');
   if (book.status === 'published' && kind !== 'preview') throw conflict('Unpublish the book before removing its cover or ebook file.');
   if (kind === 'ebook') {
@@ -224,7 +270,7 @@ adminCatalogueRouter.delete('/books/:id/files/:kind', async (req, res) => {
   }
   const path = book[cfg.column];
   check(await db().from('books').update({ [cfg.column]: null }).eq('id', id), 'clear file');
-  if (path) await db().storage.from(cfg.bucket).remove([path]);
+  if (path) await db().storage.from(kind === 'ebook' ? 'ebooks' : bucketFor(kind, book.assets_location)).remove([path]);
   await audit(req.user!.id, 'book.file_removed', 'book', id, { kind });
   res.json({ ok: true });
 });

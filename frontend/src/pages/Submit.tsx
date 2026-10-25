@@ -114,6 +114,7 @@ const GUIDE = [
     body: (
       <ul>
         <li><strong>Manuscript (required):</strong> the complete book as a PDF, Word (.docx) or EPUB file, up to 25 MB.</li>
+        <li>Please send a plain file: <strong>no macros, scripts, embedded files or passwords</strong>. Files with these are refused automatically, for your safety and ours.</li>
         <li><strong>Cover (optional):</strong> a JPG, PNG or WebP image up to 5 MB, if you already have one. If we publish your book, the final cover is agreed together.</li>
         <li><strong>A synopsis</strong> of what the book is about, <strong>who it's for</strong>, and a <strong>short biography</strong> of you as the author.</li>
         <li>Tell us about any material you didn't create yourself — quotations, images, or text written with AI tools.</li>
@@ -308,7 +309,7 @@ export default function Submit() {
 
               <fieldset className="space-y-5 border-t border-ink/10 pt-6">
                 <legend className="eyebrow mb-1">Files</legend>
-                <FileField label="Manuscript" required icon={FileText} accept=".pdf,.docx,.epub,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip" file={manuscript} onChange={setManuscript} error={errors.manuscript} hint="PDF, Word (.docx) or EPUB, up to 25 MB. Stored privately — never public." />
+                <FileField label="Manuscript" required icon={FileText} accept=".pdf,.docx,.epub,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/epub+zip" file={manuscript} onChange={setManuscript} error={errors.manuscript} hint="PDF, Word (.docx) or EPUB, up to 25 MB, without macros, scripts or passwords. Stored privately — never public." />
                 <FileField label="Cover image" icon={ImageIcon} accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" file={cover} onChange={setCover} error={errors.cover} hint="Optional. JPG, PNG or WebP, up to 5 MB." />
               </fieldset>
 

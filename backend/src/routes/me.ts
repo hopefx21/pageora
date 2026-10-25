@@ -3,7 +3,11 @@ import { z } from 'zod';
 import { db } from '../lib/supabase.js';
 import { check, notFound } from '../lib/errors.js';
 import { requireAuth } from '../middleware/auth.js';
-import { publicFileUrl } from '../lib/supabase.js';
+import { assetUrl, BUYER_LINK_SECONDS, type AssetLocation } from '../services/bookAssets.js';
+
+/** Cover for a book this customer owns or ordered: public URL, or a 1-hour private link if the book is no longer published. */
+const buyerCover = (book: Record<string, any> | null | undefined) =>
+  assetUrl('cover', book?.cover_path, (book?.assets_location ?? 'public') as AssetLocation, BUYER_LINK_SECONDS);
 
 export const meRouter = Router();
 meRouter.use(requireAuth);
@@ -25,7 +29,7 @@ meRouter.get('/library', async (req, res) => {
       .from('entitlements')
       .select(
         `granted_at, order:orders ( order_number ),
-         book:books ( id, slug, title, subtitle, format, cover_path, file_path, status,
+         book:books ( id, slug, title, subtitle, format, cover_path, assets_location, file_path, status,
            book_authors ( position, author:authors ( display_name ) ) )`,
       )
       .eq('user_id', req.user!.id)
@@ -34,9 +38,9 @@ meRouter.get('/library', async (req, res) => {
     'library',
   ) as Record<string, any>[];
   res.json({
-    items: rows
+    items: await Promise.all(rows
       .filter((r) => r.book)
-      .map((r) => ({
+      .map(async (r) => ({
         granted_at: r.granted_at,
         order_number: r.order?.order_number ?? null,
         book: {
@@ -45,7 +49,7 @@ meRouter.get('/library', async (req, res) => {
           title: r.book.title,
           subtitle: r.book.subtitle,
           format: r.book.format,
-          cover_url: publicFileUrl('covers', r.book.cover_path),
+          cover_url: await buyerCover(r.book),
           // Customers keep access even if a listing is later unpublished.
           listing_available: r.book.status === 'published',
           file_available: !!r.book.file_path,
@@ -54,15 +58,15 @@ meRouter.get('/library', async (req, res) => {
             .map((ba) => ba.author?.display_name)
             .filter(Boolean),
         },
-      })),
+      }))),
   });
 });
 
 const ORDER_COLUMNS = `id, order_number, status, currency, total_minor, created_at, paid_at,
-  order_items ( book_id, title_snapshot, price_minor_snapshot, book:books ( slug, cover_path ) ),
+  order_items ( book_id, title_snapshot, price_minor_snapshot, book:books ( slug, status, cover_path, assets_location ) ),
   payments ( status, provider, created_at )`;
 
-function mapOrder(o: Record<string, any>) {
+async function mapOrder(o: Record<string, any>) {
   const payments = ((o.payments ?? []) as any[]).sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
   return {
     order_number: o.order_number,
@@ -72,13 +76,14 @@ function mapOrder(o: Record<string, any>) {
     created_at: o.created_at,
     paid_at: o.paid_at,
     latest_payment_status: payments[0]?.status ?? null,
-    items: ((o.order_items ?? []) as any[]).map((i) => ({
+    items: await Promise.all(((o.order_items ?? []) as any[]).map(async (i) => ({
       book_id: i.book_id,
       title: i.title_snapshot,
       price_minor: i.price_minor_snapshot,
-      slug: i.book?.slug ?? null,
-      cover_url: publicFileUrl('covers', i.book?.cover_path),
-    })),
+      // Only link to the store page while the book is listed.
+      slug: i.book?.status === 'published' ? i.book.slug : null,
+      cover_url: await buyerCover(i.book),
+    }))),
   };
 }
 
@@ -87,7 +92,7 @@ meRouter.get('/orders', async (req, res) => {
     await db().from('orders').select(ORDER_COLUMNS).eq('user_id', req.user!.id).order('created_at', { ascending: false }).limit(100),
     'orders',
   ) as Record<string, any>[];
-  res.json({ orders: rows.map(mapOrder) });
+  res.json({ orders: await Promise.all(rows.map(mapOrder)) });
 });
 
 meRouter.get('/orders/:orderNumber', async (req, res) => {
@@ -102,5 +107,5 @@ meRouter.get('/orders/:orderNumber', async (req, res) => {
     'order',
   );
   if (!row) throw notFound('Order not found.');
-  res.json({ order: mapOrder(row) });
+  res.json({ order: await mapOrder(row) });
 });

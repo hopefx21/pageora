@@ -15,6 +15,7 @@ interface Submission {
   synopsis: string; intended_audience: string | null; third_party_content: string | null; sample_url: string | null;
   confirms_rights: boolean; privacy_consent_at: string | null;
   has_manuscript: boolean; has_cover: boolean; manuscript_filename: string | null; manuscript_size_bytes: number | null;
+  scan_status: 'not_scanned' | 'pending' | 'clean' | 'infected' | 'error'; scan_detail: string | null;
   admin_notes: string | null; decision_message: string | null; decided_at: string | null; author_notified_at: string | null;
   decider: { display_name: string | null; email: string | null } | null;
   proposed_royalty_bps: number | null;
@@ -59,9 +60,17 @@ export default function AdminSubmissionDetail() {
   const st = SUBMISSION_STATUS[s.status];
 
   const openFile = async (kind: 'manuscript' | 'cover') => {
+    // Files from the public have not been malware-scanned: ask for explicit confirmation.
+    let acknowledge = false;
+    if (s.scan_status !== 'clean') {
+      acknowledge = window.confirm(
+        'This file has NOT been scanned for malware.\n\nOpen it only in a safe viewer (for example, upload it to a protected cloud viewer or open it on a separate, up-to-date device), and never enable macros or editing.\n\nContinue?',
+      );
+      if (!acknowledge) return;
+    }
     setFileBusy(kind); setMsg(null);
     try {
-      const { url } = await api<{ url: string }>(`/admin/submissions/${s.id}/file-link`, { body: { kind } });
+      const { url } = await api<{ url: string }>(`/admin/submissions/${s.id}/file-link`, { body: { kind, acknowledge_unscanned: acknowledge } });
       window.open(url, '_blank', 'noopener,noreferrer');
     } catch (e) { setMsg({ tone: 'error', text: errorMessage(e) }); }
     finally { setFileBusy(null); }
@@ -113,8 +122,17 @@ export default function AdminSubmissionDetail() {
           <section>
             <h2 className="text-xl">Files</h2>
             <p className="mt-1 text-sm text-muted">Stored privately. Each button creates a link that works for 2 minutes; every opening is logged.</p>
+            {s.scan_status === 'clean' ? (
+              <p className="mt-2 text-sm text-success">Malware scan: clean.</p>
+            ) : s.scan_status === 'infected' ? (
+              <Alert tone="error" className="mt-3">The malware scanner flagged this file. It cannot be opened.</Alert>
+            ) : (
+              <Alert tone="warning" className="mt-3" title="Not scanned for malware">
+                Pageora checked the file's type and refused macros, scripts and embedded programs, but it has not been virus-scanned. Open it only in a safe viewer.
+              </Alert>
+            )}
             <div className="mt-3 flex flex-wrap gap-2">
-              <Button variant="secondary" onClick={() => openFile('manuscript')} loading={fileBusy === 'manuscript'} disabled={!s.has_manuscript}>
+              <Button variant="secondary" onClick={() => openFile('manuscript')} loading={fileBusy === 'manuscript'} disabled={!s.has_manuscript || s.scan_status === 'infected'}>
                 <Download className="size-4" aria-hidden /> {s.has_manuscript ? `Open manuscript${s.manuscript_size_bytes ? ` (${(s.manuscript_size_bytes / 1048576).toFixed(1)} MB)` : ''}` : 'No manuscript'}
               </Button>
               <Button variant="ghost" onClick={() => openFile('cover')} loading={fileBusy === 'cover'} disabled={!s.has_cover}>

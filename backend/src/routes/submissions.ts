@@ -5,9 +5,10 @@ import { z } from 'zod';
 import { db } from '../lib/supabase.js';
 import { AppError, check } from '../lib/errors.js';
 import { optionalAuth } from '../middleware/auth.js';
-import { formLimiter } from '../middleware/rateLimits.js';
+import { submissionDailyLimiter, submissionHourlyLimiter } from '../middleware/rateLimits.js';
 import { randomCode } from '../lib/crypto.js';
 import { detectFileType, MIME, type DetectedType } from '../lib/files.js';
+import { inspectFile } from '../lib/inspect.js';
 import { sendEmail } from '../lib/email.js';
 import { log } from '../lib/logger.js';
 
@@ -22,6 +23,7 @@ const MANUSCRIPT_TYPES: DetectedType[] = ['pdf', 'docx', 'epub'];
 const COVER_TYPES: DetectedType[] = ['jpg', 'png', 'webp'];
 const MAX_MANUSCRIPT = 25 * 1024 * 1024;
 const MAX_COVER = 5 * 1024 * 1024;
+const MIN_MANUSCRIPT = 1024; // a real manuscript is never smaller than 1 KB
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -61,7 +63,8 @@ function fileOf(req: { files?: unknown }, name: string): Express.Multer.File | u
 
 submissionsRouter.post(
   '/',
-  formLimiter,
+  submissionHourlyLimiter,
+  submissionDailyLimiter,
   upload.fields([
     { name: 'manuscript', maxCount: 1 },
     { name: 'cover', maxCount: 1 },
@@ -79,6 +82,11 @@ submissionsRouter.post(
     if (!mType || !MANUSCRIPT_TYPES.includes(mType)) {
       throw new AppError(400, 'BAD_FILE_TYPE', 'The manuscript must be a PDF, Word (.docx) or EPUB file.', { field: 'manuscript' });
     }
+    if (manuscript.size < MIN_MANUSCRIPT) {
+      throw new AppError(400, 'FILE_TOO_SMALL', 'The manuscript file looks empty. Please attach the complete book.', { field: 'manuscript' });
+    }
+    const mCheck = inspectFile(manuscript.buffer, mType);
+    if (!mCheck.ok) throw new AppError(400, 'UNSAFE_FILE', mCheck.reason, { field: 'manuscript' });
     let cType: DetectedType | null = null;
     if (cover) {
       cType = detectFileType(cover.buffer);
@@ -86,6 +94,8 @@ submissionsRouter.post(
         throw new AppError(400, 'BAD_FILE_TYPE', 'The cover must be a JPG, PNG or WebP image.', { field: 'cover' });
       }
       if (cover.size > MAX_COVER) throw new AppError(400, 'FILE_TOO_LARGE', 'The cover image must be 5 MB or smaller.', { field: 'cover' });
+      const cCheck = inspectFile(cover.buffer, cType);
+      if (!cCheck.ok) throw new AppError(400, 'UNSAFE_FILE', cCheck.reason, { field: 'cover' });
     }
 
     let categoryId: string | null = null;

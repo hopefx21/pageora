@@ -99,6 +99,7 @@ export default function AdminBookEditor() {
   const [msg, setMsg] = useState<{ tone: 'success' | 'error' | 'warning'; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
 
   useEffect(() => {
     if (book.data) { setF(fromBook(book.data.book)); setSlugTouched(true); }
@@ -158,12 +159,23 @@ export default function AdminBookEditor() {
     if (!window.confirm(confirmText[next])) return;
     setStatusBusy(true); setMsg(null);
     try {
-      await api(`/admin/books/${id}/status`, { body: { status: next } });
-      setMsg({ tone: 'success', text: next === 'published' ? 'Published. It is now visible in the store.' : `Status changed to ${BOOK_STATUS[next].label.toLowerCase()}.` });
+      const res = await api<{ assets?: { ok: boolean; warning?: string } }>(`/admin/books/${id}/status`, { body: { status: next } });
+      if (res.assets && !res.assets.ok) setMsg({ tone: 'warning', text: res.assets.warning ?? 'The cover and preview could not be made private yet.' });
+      else setMsg({ tone: 'success', text: next === 'published' ? 'Published. It is now visible in the store.' : `Status changed to ${BOOK_STATUS[next].label.toLowerCase()}. The cover and preview are now private.` });
       book.reload();
     } catch (err) {
       setMsg({ tone: 'error', text: errorMessage(err) });
     } finally { setStatusBusy(false); }
+  };
+
+  const syncAssets = async () => {
+    setSyncBusy(true); setMsg(null);
+    try {
+      const r = await api<{ location: string }>(`/admin/books/${id}/assets/sync`, { method: 'POST' });
+      setMsg({ tone: 'success', text: r.location === 'private' ? 'The cover and preview are now private.' : 'The cover and preview are now public.' });
+      book.reload();
+    } catch (err) { setMsg({ tone: 'error', text: errorMessage(err) }); }
+    finally { setSyncBusy(false); }
   };
 
   const remove = async () => {
@@ -279,11 +291,23 @@ export default function AdminBookEditor() {
           <aside className="space-y-6">
             <section className="rounded-2xl border border-ink/12 bg-white/50 p-5">
               <h2 className="text-xl">3. Files</h2>
+              <p className="mt-1 text-[13px] text-muted">
+                Cover and preview are {b.assets_location === 'public' ? <strong className="text-ink">public</strong> : <strong className="text-ink">private</strong>}
+                {' '}— they become public only while the book is published. The ebook is always private.
+              </p>
+              {b.assets_need_sync && (
+                <Alert tone="warning" className="mt-3">
+                  {b.assets_location === 'public' ? 'This book is not published, but its cover and preview are still public.' : 'This book is published, but its cover and preview are private.'}
+                  <Button size="sm" variant="secondary" className="mt-2" onClick={syncAssets} loading={syncBusy}>
+                    {b.assets_location === 'public' ? 'Make files private' : 'Make files public'}
+                  </Button>
+                </Alert>
+              )}
               <div className="mx-auto mt-4 w-32"><BookCover title={b.title} src={b.cover_url} size="sm" /></div>
               <div className="mt-4 space-y-3">
                 <FileSlot bookId={b.id} kind="ebook" label="Ebook file" hint="PDF or EPUB, up to 50 MB. Private: only buyers get a 5-minute link." accept=".pdf,.epub,application/pdf,application/epub+zip" current={b.has_file ? b.file_name : null} locked={status === 'published' ? 'Unpublish before removing. Uploading a replacement is allowed.' : undefined} onDone={book.reload} />
-                <FileSlot bookId={b.id} kind="cover" label="Cover image" hint="JPG, PNG or WebP, up to 5 MB. Portrait 2:3 works best. Public." accept=".jpg,.jpeg,.png,.webp,image/*" current={b.cover_url ? 'Cover uploaded' : null} locked={status === 'published' ? 'Unpublish before removing. Uploading a replacement is allowed.' : undefined} onDone={book.reload} />
-                <FileSlot bookId={b.id} kind="preview" label="Free preview (optional)" hint="A sample PDF, up to 15 MB. Public — include only approved sample pages." accept=".pdf,application/pdf" current={b.preview_url ? 'Preview uploaded' : null} onDone={book.reload} />
+                <FileSlot bookId={b.id} kind="cover" label="Cover image" hint="JPG, PNG or WebP, up to 5 MB. Portrait 2:3 works best. Public only while published." accept=".jpg,.jpeg,.png,.webp,image/*" current={b.cover_url ? 'Cover uploaded' : null} locked={status === 'published' ? 'Unpublish before removing. Uploading a replacement is allowed.' : undefined} onDone={book.reload} />
+                <FileSlot bookId={b.id} kind="preview" label="Free preview (optional)" hint="A sample PDF, up to 15 MB. Public only while published — include only approved sample pages." accept=".pdf,application/pdf" current={b.preview_url ? 'Preview uploaded' : null} onDone={book.reload} />
               </div>
             </section>
 

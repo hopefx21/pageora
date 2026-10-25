@@ -41,12 +41,20 @@ adminSubmissionsRouter.get('/submissions/:id', async (req, res) => {
 /** 2-minute private link to the manuscript or submitted cover. Every access is audited. */
 adminSubmissionsRouter.post('/submissions/:id/file-link', async (req, res) => {
   const id = uuid.parse(req.params.id);
-  const { kind } = z.object({ kind: z.enum(['manuscript', 'cover']) }).parse(req.body);
+  const { kind, acknowledge_unscanned } = z
+    .object({ kind: z.enum(['manuscript', 'cover']), acknowledge_unscanned: z.boolean().optional() })
+    .parse(req.body);
   const s = check(
-    await db().from('author_submissions').select('reference, manuscript_path, manuscript_filename, cover_path').eq('id', id).maybeSingle(),
+    await db().from('author_submissions').select('reference, manuscript_path, manuscript_filename, cover_path, scan_status').eq('id', id).maybeSingle(),
     'submission',
   );
   if (!s) throw notFound('Submission not found.');
+  // Files from the public are not malware-scanned yet: never open an infected file, and make the
+  // admin explicitly acknowledge an unscanned one.
+  if (s.scan_status === 'infected') throw conflict('This file was flagged by the malware scanner and cannot be opened.', 'FILE_INFECTED');
+  if (s.scan_status !== 'clean' && !acknowledge_unscanned) {
+    throw new AppError(409, 'UNSCANNED_FILE', 'This file has not been scanned for malware. Confirm you will open it in a safe viewer.', { scan_status: s.scan_status });
+  }
   const path = kind === 'manuscript' ? s.manuscript_path : s.cover_path;
   if (!path) throw notFound(kind === 'manuscript' ? 'No manuscript was uploaded.' : 'No cover was uploaded.');
   const ext = path.split('.').pop();
@@ -54,7 +62,7 @@ adminSubmissionsRouter.post('/submissions/:id/file-link', async (req, res) => {
     .storage.from('submissions')
     .createSignedUrl(path, 120, kind === 'manuscript' ? { download: `${s.reference}-${s.manuscript_filename ?? `manuscript.${ext}`}` } : undefined);
   if (signed.error) throw new AppError(502, 'STORAGE_ERROR', 'Could not open the file. Please try again.');
-  await audit(req.user!.id, `submission.${kind}_opened`, 'submission', id);
+  await audit(req.user!.id, `submission.${kind}_opened`, 'submission', id, { scan_status: s.scan_status, acknowledged_unscanned: !!acknowledge_unscanned });
   res.setHeader('Cache-Control', 'no-store');
   res.json({ url: signed.data.signedUrl, expires_in: 120 });
 });
