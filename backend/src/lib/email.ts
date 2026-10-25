@@ -26,11 +26,12 @@ export function textToHtml(text: string): string {
  * Sends a transactional email via Resend if configured. Email is best-effort:
  * it never blocks or fails a purchase. Without RESEND_API_KEY it only logs that it skipped.
  */
-export async function sendEmail(email: Email): Promise<void> {
+/** Returns true only if the email provider accepted the message. */
+export async function sendEmail(email: Email): Promise<boolean> {
   const { RESEND_API_KEY, EMAIL_FROM } = env();
   if (!RESEND_API_KEY || !EMAIL_FROM) {
     log.info('email.skipped_not_configured', { subject: email.subject });
-    return;
+    return false;
   }
   try {
     const res = await fetch('https://api.resend.com/emails', {
@@ -46,7 +47,13 @@ export async function sendEmail(email: Email): Promise<void> {
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) log.warn('email.failed', { status: res.status, subject: email.subject });
+    return res.ok;
   } catch (e) {
     log.warn('email.error', { subject: email.subject, error: (e as Error).message });
+    return false;
   }
+}
+
+export function emailConfigured(): boolean {
+  return Boolean(env().RESEND_API_KEY && env().EMAIL_FROM);
 }

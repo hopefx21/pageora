@@ -5,6 +5,7 @@ import { db, publicFileUrl } from '../../lib/supabase.js';
 import { AppError, badRequest, check, conflict, must, notFound } from '../../lib/errors.js';
 import { audit } from '../../lib/audit.js';
 import { detectFileType, MIME, type DetectedType } from '../../lib/files.js';
+import { PUBLIC_BOOK_DETAIL_COLUMNS, toDetail } from '../../services/catalogue.js';
 
 export const adminCatalogueRouter = Router();
 
@@ -54,6 +55,14 @@ adminCatalogueRouter.get('/books', async (req, res) => {
   res.json({ books: rows.map(mapAdminBook) });
 });
 
+/** Shows any book (including drafts) exactly as its public page would, for checking before publishing. */
+adminCatalogueRouter.get('/books/:id/preview', async (req, res) => {
+  const id = uuid.parse(req.params.id);
+  const row = check(await db().from('books').select(`${PUBLIC_BOOK_DETAIL_COLUMNS}, status`).eq('id', id).maybeSingle(), 'preview') as Record<string, any> | null;
+  if (!row) throw notFound('Book not found.');
+  res.json({ book: toDetail(row), status: row.status, related: [] });
+});
+
 adminCatalogueRouter.get('/books/:id', async (req, res) => {
   const id = uuid.parse(req.params.id);
   const row = check(await db().from('books').select(ADMIN_BOOK_COLUMNS).eq('id', id).maybeSingle(), 'admin book');
@@ -61,7 +70,7 @@ adminCatalogueRouter.get('/books/:id', async (req, res) => {
   res.json({ book: mapAdminBook(row) });
 });
 
-const bookFields = z.object({
+export const bookFields = z.object({
   slug,
   title: z.string().trim().min(1).max(200),
   subtitle: optionalText(250),
@@ -69,14 +78,18 @@ const bookFields = z.object({
   contents: optionalText(5000),
   category_id: uuid.nullable().optional(),
   price_minor: z.number().int().min(0).max(10_000_000),
-  format: z.enum(['PDF', 'EPUB', 'PDF & EPUB']).default('PDF'),
+  // No .default() in these schemas: they are also used for partial edits, where a default
+  // would silently overwrite fields the admin didn't send. The database supplies defaults on insert.
+  format: z.enum(['PDF', 'EPUB', 'PDF & EPUB']).optional(),
   page_count: z.number().int().positive().max(20000).nullable().optional(),
-  language: z.string().trim().min(2).max(40).default('English'),
+  language: z.string().trim().min(2).max(40).optional(),
   isbn: optionalText(20),
-  is_featured: z.boolean().default(false),
-  rights_cleared: z.boolean().default(false),
+  is_featured: z.boolean().optional(),
+  rights_cleared: z.boolean().optional(),
   rights_notes: optionalText(2000),
-  author_ids: z.array(uuid).max(10).default([]),
+  copyright_holder: optionalText(200),
+  source: z.enum(['house', 'partner']).optional(),
+  author_ids: z.array(uuid).max(10).optional(),
 });
 
 async function setAuthors(bookId: string, authorIds: string[]) {
@@ -94,7 +107,7 @@ adminCatalogueRouter.post('/books', async (req, res) => {
   const { data, error } = await db().from('books').insert({ ...fields, status: 'draft' }).select('id').single();
   dbConflict(error, 'book');
   check({ data, error }, 'create book');
-  await setAuthors(data!.id, author_ids);
+  await setAuthors(data!.id, author_ids ?? []);
   await audit(req.user!.id, 'book.created', 'book', data!.id, { title: fields.title });
   res.status(201).json({ id: data!.id });
 });
@@ -118,7 +131,7 @@ adminCatalogueRouter.post('/books/:id/status', async (req, res) => {
   const id = uuid.parse(req.params.id);
   const { status } = z.object({ status: z.enum(['draft', 'published', 'unpublished', 'archived']) }).parse(req.body);
   const book = check(
-    await db().from('books').select('id, title, status, price_minor, cover_path, file_path, rights_cleared, description, category_id, published_at, book_authors ( author_id )').eq('id', id).maybeSingle(),
+    await db().from('books').select('id, title, status, price_minor, cover_path, file_path, rights_cleared, copyright_holder, description, category_id, published_at, book_authors ( author_id )').eq('id', id).maybeSingle(),
     'book',
   );
   if (!book) throw notFound('Book not found.');
@@ -127,6 +140,7 @@ adminCatalogueRouter.post('/books/:id/status', async (req, res) => {
     if (!book.cover_path) missing.push('a cover image');
     if (!book.file_path) missing.push('the private ebook file');
     if (!(book.price_minor > 0)) missing.push('a price above GH₵0');
+    if (!book.copyright_holder) missing.push('the copyright owner');
     if (!book.rights_cleared) missing.push('rights clearance confirmation');
     if (!book.description) missing.push('a description');
     if (!book.category_id) missing.push('a category');
@@ -217,11 +231,11 @@ adminCatalogueRouter.delete('/books/:id/files/:kind', async (req, res) => {
 
 // ------------------------------------------------------------------ categories
 
-const categoryFields = z.object({
+export const categoryFields = z.object({
   slug,
   name: z.string().trim().min(1).max(80),
   description: optionalText(500),
-  sort_order: z.number().int().min(0).max(10000).default(0),
+  sort_order: z.number().int().min(0).max(10000).optional(),
 });
 
 adminCatalogueRouter.get('/categories', async (_req, res) => {
@@ -253,15 +267,15 @@ adminCatalogueRouter.delete('/categories/:id', async (req, res) => {
 
 // ------------------------------------------------------------------ authors
 
-const authorFields = z.object({
+export const authorFields = z.object({
   slug,
   display_name: z.string().trim().min(1).max(120),
   bio: optionalText(3000),
   email: z.string().trim().email().max(200).nullable().optional().or(z.literal('').transform(() => null)),
   phone: optionalText(40),
   website: z.string().trim().url().max(300).nullable().optional().or(z.literal('').transform(() => null)),
-  is_house: z.boolean().default(false),
-  status: z.enum(['active', 'inactive']).default('active'),
+  is_house: z.boolean().optional(),
+  status: z.enum(['active', 'inactive']).optional(),
 });
 
 adminCatalogueRouter.get('/authors', async (_req, res) => {

@@ -179,7 +179,7 @@ export default function Home() {
           <h2 className="max-w-2xl text-3xl sm:text-4xl">Books made with care, sold simply.</h2>
           <div className="mt-12 grid gap-10 md:grid-cols-3">
             {[
-              { title: 'Edited, not just uploaded', body: 'Every title we list is complete, edited and proofread, with the rights cleared in writing. No half-finished books.' },
+              { title: 'Edited, not just uploaded', body: 'Before a book goes on sale, it is complete, edited and proofread, with the right to sell it confirmed in writing.' },
               { title: 'Pay the way you already pay', body: 'Prices are in Ghana cedis. Pay with Mobile Money or card through a secure, provider-hosted checkout.' },
               { title: 'Yours to keep', body: 'Purchases live in your library. Download again on any device whenever you need to.' },
             ].map((f, i) => (

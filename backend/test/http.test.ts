@@ -33,6 +33,13 @@ describe('authentication is required', () => {
     ['get', '/api/admin/books'],
     ['post', '/api/admin/books'],
     ['post', '/api/admin/orders/00000000-0000-0000-0000-000000000000/refund'],
+    ['get', '/api/admin/submissions'],
+    ['get', '/api/admin/submissions/00000000-0000-0000-0000-000000000000'],
+    ['post', '/api/admin/submissions/00000000-0000-0000-0000-000000000000/file-link'],
+    ['patch', '/api/admin/submissions/00000000-0000-0000-0000-000000000000'],
+    ['post', '/api/admin/submissions/00000000-0000-0000-0000-000000000000/convert'],
+    ['get', '/api/admin/books/00000000-0000-0000-0000-000000000000/preview'],
+    ['post', '/api/admin/books/00000000-0000-0000-0000-000000000000/files/ebook'],
   ])('%s %s returns 401 without a token', async (method, path) => {
     const res = await (request(app) as any)[method](path).send({});
     expect(res.status).toBe(401);
@@ -103,5 +110,48 @@ describe('security headers and CORS', () => {
     expect(ok.headers['access-control-allow-origin']).toBe('http://localhost:5173');
     const bad = await request(app).get('/').set('Origin', 'https://evil.example');
     expect(bad.headers['access-control-allow-origin']).toBeUndefined();
+  });
+});
+
+describe('author submission upload', () => {
+  const valid = {
+    full_name: 'Test Author',
+    email: 'author@example.com',
+    working_title: 'A Test Book',
+    synopsis: 'x'.repeat(120),
+    intended_audience: 'Young professionals in Ghana',
+    author_bio: 'A writer based in Accra who has written for many years.',
+    confirms_rights: 'true',
+    privacy_consent: 'true',
+  };
+  const form = (fields: Record<string, string>) => {
+    const r = request(app).post('/api/submissions');
+    for (const [k, v] of Object.entries(fields)) r.field(k, v);
+    return r;
+  };
+
+  it('requires rights and privacy confirmation', async () => {
+    const { confirms_rights: _a, privacy_consent: _b, ...rest } = valid;
+    const res = await form(rest).attach('manuscript', Buffer.from('%PDF-1.4 test'), 'book.pdf');
+    expect(res.status).toBe(400);
+    const paths = res.body.error.fields.map((f: { path: string }) => f.path);
+    expect(paths).toEqual(expect.arrayContaining(['confirms_rights', 'privacy_consent']));
+  });
+  it('requires a manuscript', async () => {
+    const res = await form(valid);
+    expect(res.status).toBe(400);
+    expect(res.body.error.details.field).toBe('manuscript');
+  });
+  it('rejects a file that only pretends to be a PDF', async () => {
+    const res = await form(valid).attach('manuscript', Buffer.from('<html><script>alert(1)</script></html>'), 'book.pdf');
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('BAD_FILE_TYPE');
+  });
+  it('rejects a cover that is not an image', async () => {
+    const res = await form(valid)
+      .attach('manuscript', Buffer.from('%PDF-1.4 test'), 'book.pdf')
+      .attach('cover', Buffer.from('%PDF-1.4 not an image'), 'cover.jpg');
+    expect(res.status).toBe(400);
+    expect(res.body.error.details.field).toBe('cover');
   });
 });

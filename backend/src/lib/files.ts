@@ -1,5 +1,5 @@
 /** Detects a file's real type from its first bytes, so a renamed file can't sneak through. */
-export type DetectedType = 'pdf' | 'epub' | 'jpg' | 'png' | 'webp';
+export type DetectedType = 'pdf' | 'epub' | 'docx' | 'jpg' | 'png' | 'webp';
 
 export function detectFileType(buf: Buffer): DetectedType | null {
   if (buf.length >= 5 && buf.subarray(0, 5).toString('latin1') === '%PDF-') return 'pdf';
@@ -12,12 +12,15 @@ export function detectFileType(buf: Buffer): DetectedType | null {
     buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04 &&
     buf.subarray(30, 58).toString('latin1') === 'mimetypeapplication/epub+zip'
   ) return 'epub';
+  // A Word document is a ZIP that contains word/document.xml (listed in the ZIP's directory).
+  if (buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04 && buf.includes(Buffer.from('word/document.xml'))) return 'docx';
   return null;
 }
 
 export const MIME: Record<DetectedType, string> = {
   pdf: 'application/pdf',
   epub: 'application/epub+zip',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   jpg: 'image/jpeg',
   png: 'image/png',
   webp: 'image/webp',

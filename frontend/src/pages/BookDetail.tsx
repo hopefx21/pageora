@@ -1,5 +1,5 @@
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { BookOpen, Check, Download, FileText, Globe, Lock, ShoppingBag } from 'lucide-react';
+import { BookOpen, Check, Download, Eye, FileText, Globe, Lock, ShoppingBag } from 'lucide-react';
 import { useApi } from '../hooks/useApi';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 import { useDownload, useOwnedBookIds, useStartCheckout, useStoreConfig } from '../hooks/useLibrary';
@@ -20,6 +20,28 @@ function Paragraphs({ text }: { text: string }) {
         </p>
       ))}
     </>
+  );
+}
+
+const TRUST = (
+  <ul className="mt-6 space-y-2.5 border-t border-ink/10 pt-5 text-sm text-ink-soft">
+    <li className="flex gap-2.5"><Lock className="mt-0.5 size-4 shrink-0 text-brown" aria-hidden /> Pay securely with Mobile Money or card on our payment partner's checkout.</li>
+    <li className="flex gap-2.5"><Download className="mt-0.5 size-4 shrink-0 text-brown" aria-hidden /> Your book appears in your library as soon as payment is confirmed.</li>
+    <li className="flex gap-2.5"><BookOpen className="mt-0.5 size-4 shrink-0 text-brown" aria-hidden /> Licensed for your personal reading. <Link to="/refunds" className="underline underline-offset-2">Refund policy</Link></li>
+  </ul>
+);
+
+function PreviewPanel({ book }: { book: Book }) {
+  return (
+    <div className="rounded-2xl border border-ink/12 bg-white/55 p-6">
+      <div className="flex items-baseline justify-between gap-4">
+        <p className="font-serif text-4xl">{book.price_minor > 0 ? cedis(book.price_minor) : 'No price yet'}</p>
+        <p className="text-sm text-muted">{book.format} ebook</p>
+      </div>
+      <Button size="lg" className="mt-5 w-full" disabled>Buy now</Button>
+      <p className="mt-2 text-xs text-muted">Buying is switched off in admin preview.</p>
+      {TRUST}
+    </div>
   );
 }
 
@@ -72,32 +94,20 @@ function PurchasePanel({ book }: { book: Book }) {
           {book.is_demo && <p className="text-xs text-warning">Demonstration title — test purchases only. No real money moves in test mode.</p>}
         </div>
       )}
-
-      <ul className="mt-6 space-y-2.5 border-t border-ink/10 pt-5 text-sm text-ink-soft">
-        <li className="flex gap-2.5"><Lock className="mt-0.5 size-4 shrink-0 text-brown" aria-hidden /> Pay securely with Mobile Money or card on our payment partner's checkout.</li>
-        <li className="flex gap-2.5"><Download className="mt-0.5 size-4 shrink-0 text-brown" aria-hidden /> Your book appears in your library as soon as payment is confirmed.</li>
-        <li className="flex gap-2.5"><BookOpen className="mt-0.5 size-4 shrink-0 text-brown" aria-hidden /> Licensed for your personal reading. <Link to="/refunds" className="underline underline-offset-2">Refund policy</Link></li>
-      </ul>
+      {TRUST}
     </div>
   );
 }
 
-export default function BookDetail() {
-  const { slug } = useParams();
-  const { data, error, loading, reload } = useApi<{ book: Book; related: BookSummary[] }>(`/books/${slug}`);
-  const book = data?.book;
-  useDocumentMeta(book ? `${book.title} by ${authorLine(book.authors)}` : null, book?.subtitle ?? book?.description?.slice(0, 160), { image: book?.cover_url });
-
-  if (loading) return <Spinner label="Opening the book" />;
-  if (error?.status === 404) return <NotFound title="We couldn't find that book" message="It may have been moved or is no longer listed." />;
-  if (error || !book) return <div className="container-page"><ErrorState message={error?.message ?? 'Unknown error'} onRetry={reload} /></div>;
-
+/** The book page itself. Used by the public page and by the admin preview (preview = no buying). */
+export function BookDetailView({ book, related, preview }: { book: Book; related: BookSummary[]; preview?: boolean }) {
   const author = authorLine(book.authors);
   const facts = [
     { icon: FileText, label: 'Format', value: book.format },
     book.page_count ? { icon: BookOpen, label: 'Length', value: `About ${book.page_count} pages` } : null,
     { icon: Globe, label: 'Language', value: book.language },
   ].filter(Boolean) as { icon: typeof FileText; label: string; value: string }[];
+  const panel = preview ? <PreviewPanel book={book} /> : <PurchasePanel book={book} />;
 
   return (
     <div className="container-page">
@@ -120,7 +130,7 @@ export default function BookDetail() {
           </div>
           {book.preview_url && (
             <a href={book.preview_url} target="_blank" rel="noopener noreferrer" className={buttonClass('ghost', 'md', 'mt-5 w-full border border-ink/15')}>
-              <BookOpen className="size-4" aria-hidden /> Read a free preview
+              <Eye className="size-4" aria-hidden /> Read a free preview
             </a>
           )}
         </div>
@@ -132,7 +142,7 @@ export default function BookDetail() {
           {book.subtitle && <p className="mt-3 font-serif text-xl italic text-ink-soft">{book.subtitle}</p>}
           <p className="mt-4 text-lg">
             by{' '}
-            {book.authors.map((a, i) => (
+            {book.authors.length === 0 ? <span className="text-muted">(no author yet)</span> : book.authors.map((a, i) => (
               <span key={a.slug}>
                 {i > 0 && (i === book.authors.length - 1 ? ' & ' : ', ')}
                 <a href={`#author-${a.slug}`} className="font-medium underline decoration-ink/20 underline-offset-4 hover:decoration-brown">{a.name}</a>
@@ -158,9 +168,7 @@ export default function BookDetail() {
 
           <div className="mt-8 grid gap-10 xl:grid-cols-[1fr_320px]">
             <div className="min-w-0 xl:order-1">
-              <div className="xl:hidden">
-                <PurchasePanel book={book} />
-              </div>
+              <div className="xl:hidden">{panel}</div>
               {book.description && (
                 <section className="prose-pageora mt-10 text-[17px] xl:mt-0">
                   <h2 className="!mt-0 sr-only">About this book</h2>
@@ -190,23 +198,33 @@ export default function BookDetail() {
               )}
             </div>
             <aside className="hidden xl:order-2 xl:block">
-              <div className="sticky top-24">
-                <PurchasePanel book={book} />
-              </div>
+              <div className="sticky top-24">{panel}</div>
             </aside>
           </div>
         </div>
       </div>
 
-      {data!.related.length > 0 && (
+      {related.length > 0 && (
         <section className="mt-24">
           <div className="mb-8 border-b border-ink/15 pb-4">
             <p className="eyebrow mb-2">More like this</p>
             <h2 className="text-3xl">Related titles</h2>
           </div>
-          <BookGrid books={data!.related} />
+          <BookGrid books={related} />
         </section>
       )}
     </div>
   );
+}
+
+export default function BookDetail() {
+  const { slug } = useParams();
+  const { data, error, loading, reload } = useApi<{ book: Book; related: BookSummary[] }>(`/books/${slug}`);
+  const book = data?.book;
+  useDocumentMeta(book ? `${book.title} by ${authorLine(book.authors)}` : null, book?.subtitle ?? book?.description?.slice(0, 160), { image: book?.cover_url });
+
+  if (loading) return <Spinner label="Opening the book" />;
+  if (error?.status === 404) return <NotFound title="We couldn't find that book" message="It may have been moved or is no longer listed." />;
+  if (error || !book) return <div className="container-page"><ErrorState message={error?.message ?? 'Unknown error'} onRetry={reload} /></div>;
+  return <BookDetailView book={book} related={data!.related} />;
 }

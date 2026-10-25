@@ -84,7 +84,7 @@ export default function Checkout() {
               <span>{cedis(order.total_minor)}</span>
             </div>
             {(order.status === 'failed' || order.status === 'cancelled') && (
-              <Alert tone="warning" className="mt-4">The last payment attempt was {order.status === 'failed' ? 'unsuccessful' : 'cancelled'}. You can try again — you won't be charged twice for one order.</Alert>
+              <Alert tone="warning" className="mt-4">The last payment attempt was {order.status === 'failed' ? 'unsuccessful' : 'cancelled'}. You can try again. If money left your account for that attempt, <Link to={`/contact?topic=payment&order=${order.order_number}`} className="underline">contact us</Link> before paying again.</Alert>
             )}
             {testMode && <Alert tone="warning" className="mt-4" title="Test mode">Payments are simulated. No money will move.</Alert>}
             {payError && <Alert tone="error" className="mt-4">{payError}</Alert>}

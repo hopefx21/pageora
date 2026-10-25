@@ -27,7 +27,7 @@ adminOpsRouter.get('/stats', async (_req, res) => {
     count('books', (q) => q.eq('status', 'published')),
     count('books', (q) => q.in('status', ['draft', 'unpublished'])),
     count('orders', (q) => q.eq('status', 'pending')),
-    count('author_submissions', (q) => q.in('status', ['received', 'in_review'])),
+    count('author_submissions', (q) => q.in('status', ['pending_review', 'in_review', 'revisions_requested'])),
     count('support_requests', (q) => q.neq('status', 'resolved')),
     count('orders', (q) => q.eq('status', 'failed').gte('created_at', new Date(Date.now() - 30 * 864e5).toISOString())),
     count('payment_events', (q) => q.in('outcome', ['mismatch', 'duplicate_payment_needs_review', 'paid_after_refund_needs_review'])),
@@ -119,43 +119,22 @@ adminOpsRouter.post('/orders/:id/refund', async (req, res) => {
   res.json({ ok: true });
 });
 
-// ------------------------------------------------------------------ submissions
-
-adminOpsRouter.get('/submissions', async (req, res) => {
-  const { status } = z
-    .object({ status: z.enum(['received', 'in_review', 'info_requested', 'offered', 'declined', 'accepted', 'all']).default('all') })
-    .parse(req.query);
-  let q = db().from('author_submissions').select('*').order('created_at', { ascending: false }).limit(300);
-  if (status !== 'all') q = q.eq('status', status);
-  res.json({ submissions: check(await q, 'submissions') });
-});
-
-adminOpsRouter.patch('/submissions/:id', async (req, res) => {
-  const id = uuid.parse(req.params.id);
-  const fields = z
-    .object({
-      status: z.enum(['received', 'in_review', 'info_requested', 'offered', 'declined', 'accepted']).optional(),
-      admin_notes: optionalText(5000),
-    })
-    .parse(req.body);
-  check(await db().from('author_submissions').update(fields).eq('id', id), 'update submission');
-  await audit(req.user!.id, 'submission.updated', 'submission', id, { status: fields.status });
-  res.json({ ok: true });
-});
+// Submissions: see routes/admin/submissions.ts
 
 // ------------------------------------------------------------------ agreements & royalties
 
-const agreementFields = z.object({
+export const agreementFields = z.object({
   author_id: uuid,
   book_id: uuid.nullable().optional(),
   rights_scope: z.string().trim().min(3).max(500),
-  territory: z.string().trim().min(2).max(200).default('Worldwide'),
-  exclusivity: z.enum(['exclusive', 'non_exclusive']).default('non_exclusive'),
+  // No .default(): also used for partial edits (e.g. Mark signed). The database supplies defaults on insert.
+  territory: z.string().trim().min(2).max(200).optional(),
+  exclusivity: z.enum(['exclusive', 'non_exclusive']).optional(),
   start_date: z.string().date().nullable().optional(),
   end_date: z.string().date().nullable().optional(),
   revenue_share_bps: z.number().int().min(0).max(10000),
-  calculation_basis: z.enum(['gross_sale', 'net_receipts']).default('gross_sale'),
-  status: z.enum(['draft', 'sent', 'signed', 'terminated']).default('draft'),
+  calculation_basis: z.enum(['gross_sale', 'net_receipts']).optional(),
+  status: z.enum(['draft', 'sent', 'signed', 'terminated']).optional(),
   signed_at: z.string().date().nullable().optional(),
   notes: optionalText(5000),
 });

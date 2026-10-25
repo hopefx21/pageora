@@ -5,7 +5,6 @@ import { check, must, notFound } from '../lib/errors.js';
 import { optionalAuth } from '../middleware/auth.js';
 import { formLimiter } from '../middleware/rateLimits.js';
 import { PUBLIC_BOOK_COLUMNS, PUBLIC_BOOK_DETAIL_COLUMNS, sanitizeSearch, toDetail, toSummary } from '../services/catalogue.js';
-import { randomCode } from '../lib/crypto.js';
 import { sendEmail } from '../lib/email.js';
 import { env } from '../config/env.js';
 
@@ -137,50 +136,7 @@ publicRouter.get('/books/:slug', async (req, res) => {
 
 // ---------------------------------------------------------------- forms
 
-const submissionSchema = z.object({
-  full_name: z.string().trim().min(2).max(120),
-  email: z.string().trim().email().max(200),
-  phone: z.string().trim().max(40).optional().or(z.literal('')),
-  pen_name: z.string().trim().max(120).optional().or(z.literal('')),
-  working_title: z.string().trim().min(1).max(200),
-  genre: z.string().trim().max(80).optional().or(z.literal('')),
-  synopsis: z.string().trim().min(50, 'Please write at least 50 characters.').max(5000),
-  word_count: z.coerce.number().int().min(0).max(2_000_000).optional(),
-  sample_url: z.string().trim().url().max(500).optional().or(z.literal('')),
-  third_party_content: z.string().trim().max(2000).optional().or(z.literal('')),
-  confirms_rights: z.literal(true, { message: 'You must confirm you hold the rights to submit this work.' }),
-  // Honeypot field: real people leave it empty.
-  website: z.string().max(0).optional().or(z.literal('')),
-});
-
-publicRouter.post('/submissions', formLimiter, optionalAuth, async (req, res) => {
-  const s = submissionSchema.parse(req.body);
-  const reference = `SUB-${randomCode(8)}`;
-  check(
-    await db().from('author_submissions').insert({
-      reference,
-      user_id: req.user?.id ?? null,
-      full_name: s.full_name,
-      email: s.email,
-      phone: s.phone || null,
-      pen_name: s.pen_name || null,
-      working_title: s.working_title,
-      genre: s.genre || null,
-      synopsis: s.synopsis,
-      word_count: s.word_count ?? null,
-      sample_url: s.sample_url || null,
-      third_party_content: s.third_party_content || null,
-      confirms_rights: true,
-    }),
-    'insert submission',
-  );
-  void sendEmail({
-    to: s.email,
-    subject: `We received your submission (${reference})`,
-    text: `Hello ${s.full_name},\n\nThank you for submitting "${s.working_title}" to Pageora. Your reference is ${reference}.\n\nOur team reviews every submission manually. Submitting does not transfer any rights to Pageora, and we only publish after a written agreement is signed. We will contact you at this address.`,
-  });
-  res.status(201).json({ reference });
-});
+// Author submissions moved to routes/submissions.ts (multipart with private file upload).
 
 const supportSchema = z.object({
   name: z.string().trim().min(2).max(120),

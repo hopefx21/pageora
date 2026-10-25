@@ -88,7 +88,7 @@ export default function PaymentStatus() {
             We haven't received confirmation yet. If you're paying with Mobile Money, approve the prompt on your phone.
             {stillPolling ? ' This page updates automatically.' : ' You can check again in your orders — your book unlocks as soon as payment is confirmed.'}
           </p>
-          <p className="mt-3 text-sm text-muted">Your book is not downloadable until the payment is confirmed. You will not be charged twice.</p>
+          <p className="mt-3 text-sm text-muted">Your book unlocks as soon as the payment is confirmed. To avoid paying twice, please wait for this one before trying again.</p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <ButtonLink to="/account/orders" variant="secondary">View my orders</ButtonLink>
             <ButtonLink to={`/checkout/${orderNumber}`} variant="ghost">Back to checkout</ButtonLink>
@@ -114,7 +114,7 @@ export default function PaymentStatus() {
         {status !== 'refunded' && (
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <ButtonLink to={`/checkout/${orderNumber}`}>Try again</ButtonLink>
-            <ButtonLink to="/contact" variant="secondary">Contact support</ButtonLink>
+            <ButtonLink to={`/contact?topic=payment&order=${orderNumber}`} variant="secondary">Contact support</ButtonLink>
           </div>
         )}
         <p className="mt-6 text-xs text-muted">Order {orderNumber} · <Link to="/account/orders" className="underline">My orders</Link></p>

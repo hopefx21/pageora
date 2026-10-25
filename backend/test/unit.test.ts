@@ -111,3 +111,11 @@ describe('blank optional settings', () => {
     }
   });
 });
+
+describe('Word document detection', () => {
+  it('recognises a .docx container and not a plain zip', () => {
+    const header = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
+    expect(detectFileType(Buffer.concat([header, Buffer.alloc(40), Buffer.from('[Content_Types].xml word/document.xml')]))).toBe('docx');
+    expect(detectFileType(Buffer.concat([header, Buffer.alloc(40), Buffer.from('some/other.txt')]))).toBeNull();
+  });
+});

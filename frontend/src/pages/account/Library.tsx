@@ -26,7 +26,7 @@ export default function Library() {
       ) : !data?.items.length ? (
         <div className="mt-10">
           <EmptyState icon={BookOpen} title="Your library is empty" action={<ButtonLink to="/books">Browse books</ButtonLink>}>
-            Books you buy appear here as soon as the payment is confirmed. Paid but don't see a book? Check <Link to="/account/orders" className="underline">your orders</Link>.
+            Books you buy appear here as soon as the payment is confirmed. Paid but don't see a book? Check <Link to="/account/orders" className="underline">your orders</Link> or <Link to="/contact?topic=payment" className="underline">contact us</Link>.
           </EmptyState>
         </div>
       ) : (

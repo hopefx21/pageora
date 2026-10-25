@@ -2,7 +2,7 @@ import { lazy } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { CartProvider } from './context/CartContext';
-import { RequireAuth, SiteLayout } from './components/Layout';
+import { RequireAdmin, RequireAuth, SiteLayout } from './components/Layout';
 import Home from './pages/Home';
 import NotFound from './pages/NotFound';
 
@@ -21,8 +21,28 @@ const SignUp = lazy(() => import('./pages/account/AuthPages').then((m) => ({ def
 const ForgotPassword = lazy(() => import('./pages/account/AuthPages').then((m) => ({ default: m.ForgotPassword })));
 const ResetPassword = lazy(() => import('./pages/account/AuthPages').then((m) => ({ default: m.ResetPassword })));
 
-// Not built yet (later steps): About, Submit a Book, Help, Contact, policy pages, admin.
-// Until then those links show the 404 page.
+const About = lazy(() => import('./pages/About'));
+const Help = lazy(() => import('./pages/Help'));
+const Contact = lazy(() => import('./pages/Contact'));
+const Terms = lazy(() => import('./pages/policies/Terms'));
+const Privacy = lazy(() => import('./pages/policies/Privacy'));
+const Refunds = lazy(() => import('./pages/policies/Refunds'));
+const Copyright = lazy(() => import('./pages/policies/Copyright'));
+const Submit = lazy(() => import('./pages/Submit'));
+
+// Admin screens (loaded only when an admin opens them). The API enforces admin access on every request.
+const AdminLayout = lazy(() => import('./pages/admin/AdminLayout'));
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
+const AdminBooks = lazy(() => import('./pages/admin/AdminBooks'));
+const AdminBookEditor = lazy(() => import('./pages/admin/AdminBookEditor'));
+const AdminBookPreview = lazy(() => import('./pages/admin/AdminBookPreview'));
+const AdminSubmissions = lazy(() => import('./pages/admin/AdminSubmissions'));
+const AdminSubmissionDetail = lazy(() => import('./pages/admin/AdminSubmissionDetail'));
+const AdminAuthors = lazy(() => import('./pages/admin/AdminAuthors'));
+const AdminAgreements = lazy(() => import('./pages/admin/AdminAgreements'));
+const AdminOrders = lazy(() => import('./pages/admin/AdminOrders'));
+const AdminMessages = lazy(() => import('./pages/admin/AdminMessages'));
+
 const router = createBrowserRouter([
   {
     element: <SiteLayout />,
@@ -36,6 +56,14 @@ const router = createBrowserRouter([
       { path: '/signup', element: <SignUp /> },
       { path: '/forgot-password', element: <ForgotPassword /> },
       { path: '/reset-password', element: <ResetPassword /> },
+      { path: '/about', element: <About /> },
+      { path: '/help', element: <Help /> },
+      { path: '/contact', element: <Contact /> },
+      { path: '/submit', element: <Submit /> },
+      { path: '/terms', element: <Terms /> },
+      { path: '/privacy', element: <Privacy /> },
+      { path: '/refunds', element: <Refunds /> },
+      { path: '/copyright', element: <Copyright /> },
       {
         element: <RequireAuth />,
         children: [
@@ -44,6 +72,27 @@ const router = createBrowserRouter([
           { path: '/library', element: <Library /> },
           { path: '/account', element: <Account /> },
           { path: '/account/orders', element: <Orders /> },
+        ],
+      },
+      {
+        element: <RequireAdmin />,
+        children: [
+          { path: '/admin/books/:id/preview', element: <AdminBookPreview /> },
+          {
+            element: <AdminLayout />,
+            children: [
+              { path: '/admin', element: <AdminDashboard /> },
+              { path: '/admin/books', element: <AdminBooks /> },
+              { path: '/admin/books/new', element: <AdminBookEditor /> },
+              { path: '/admin/books/:id', element: <AdminBookEditor /> },
+              { path: '/admin/submissions', element: <AdminSubmissions /> },
+              { path: '/admin/submissions/:id', element: <AdminSubmissionDetail /> },
+              { path: '/admin/authors', element: <AdminAuthors /> },
+              { path: '/admin/agreements', element: <AdminAgreements /> },
+              { path: '/admin/orders', element: <AdminOrders /> },
+              { path: '/admin/messages', element: <AdminMessages /> },
+            ],
+          },
         ],
       },
       { path: '*', element: <NotFound /> },

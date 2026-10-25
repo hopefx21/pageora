@@ -10,8 +10,10 @@ import { meRouter } from './routes/me.js';
 import { ordersRouter } from './routes/orders.js';
 import { paymentsRouter } from './routes/payments.js';
 import { downloadsRouter } from './routes/downloads.js';
+import { submissionsRouter } from './routes/submissions.js';
 import { adminCatalogueRouter } from './routes/admin/catalogue.js';
 import { adminOpsRouter } from './routes/admin/operations.js';
+import { adminSubmissionsRouter } from './routes/admin/submissions.js';
 
 export function createApp() {
   const app = express();
@@ -46,8 +48,9 @@ export function createApp() {
   api.use('/orders', ordersRouter);
   api.use('/payments', paymentsRouter);
   api.use('/downloads', downloadsRouter);
+  api.use('/submissions', submissionsRouter);
   // Every admin route: valid session AND role = admin in the database.
-  api.use('/admin', requireAuth, requireAdmin, adminCatalogueRouter, adminOpsRouter);
+  api.use('/admin', requireAuth, requireAdmin, adminCatalogueRouter, adminOpsRouter, adminSubmissionsRouter);
 
   app.get('/', (_req, res) => res.json({ name: 'Pageora API', docs: '/api/health' }));
   app.use('/api', api);
