@@ -23,13 +23,20 @@ function Paragraphs({ text }: { text: string }) {
   );
 }
 
-const TRUST = (
-  <ul className="mt-6 space-y-2.5 border-t border-ink/10 pt-5 text-sm text-ink-soft">
-    <li className="flex gap-2.5"><Lock className="mt-0.5 size-4 shrink-0 text-brown" aria-hidden /> Pay securely with Mobile Money or card on our payment partner's checkout.</li>
-    <li className="flex gap-2.5"><Download className="mt-0.5 size-4 shrink-0 text-brown" aria-hidden /> Your book appears in your library as soon as payment is confirmed.</li>
-    <li className="flex gap-2.5"><BookOpen className="mt-0.5 size-4 shrink-0 text-brown" aria-hidden /> Licensed for your personal reading. <Link to="/refunds" className="underline underline-offset-2">Refund policy</Link></li>
-  </ul>
-);
+/** Buying notes. The payment lines appear only when payments are switched on, so the page never promises a checkout that isn't open. */
+function Trust({ payments }: { payments: boolean }) {
+  return (
+    <ul className="mt-6 space-y-2.5 border-t border-ink/10 pt-5 text-sm text-ink-soft">
+      {payments && (
+        <>
+          <li className="flex gap-2.5"><Lock className="mt-0.5 size-4 shrink-0 text-brown" aria-hidden /> Pay securely with Mobile Money or card on our payment partner's checkout.</li>
+          <li className="flex gap-2.5"><Download className="mt-0.5 size-4 shrink-0 text-brown" aria-hidden /> Your book appears in your library as soon as payment is confirmed.</li>
+        </>
+      )}
+      <li className="flex gap-2.5"><BookOpen className="mt-0.5 size-4 shrink-0 text-brown" aria-hidden /> Licensed for your personal reading. <Link to="/refunds" className="underline underline-offset-2">Refund policy</Link></li>
+    </ul>
+  );
+}
 
 const FREE_TRUST = (
   <ul className="mt-6 space-y-2.5 border-t border-ink/10 pt-5 text-sm text-ink-soft">
@@ -47,7 +54,7 @@ function PreviewPanel({ book }: { book: Book }) {
       </div>
       <Button size="lg" className="mt-5 w-full" disabled>Buy now</Button>
       <p className="mt-2 text-xs text-muted">Buying is switched off in admin preview.</p>
-      {book.access_type === 'free' ? FREE_TRUST : TRUST}
+      {book.access_type === 'free' ? FREE_TRUST : <Trust payments />}
     </div>
   );
 }
@@ -113,7 +120,7 @@ function PurchasePanel({ book }: { book: Book }) {
           {book.is_demo && <p className="text-xs text-warning">Demonstration title — test purchases only. No real money moves in test mode.</p>}
         </div>
       )}
-      {book.access_type === 'free' ? FREE_TRUST : TRUST}
+      {book.access_type === 'free' ? FREE_TRUST : <Trust payments={!!config.data?.payments_enabled} />}
     </div>
   );
 }
