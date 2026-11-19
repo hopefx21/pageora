@@ -8,3 +8,6 @@ dist/
 coverage/
 .vercel/
 supabase/.temp/
+
+# Generated book editions (rebuild with: node content/tools/build-books.mjs)
+content/books/*/build/

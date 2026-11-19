@@ -12,7 +12,8 @@
     "test:e2e": "tsx --env-file-if-exists=.env scripts/e2e.ts",
     "assets:sync": "tsx --env-file-if-exists=.env scripts/sync-book-assets.ts",
     "catalogue:plan": "tsx --env-file-if-exists=.env scripts/plan-launch-catalogue.ts",
-    "demo:unpublish": "tsx --env-file-if-exists=.env scripts/unpublish-demo-books.ts"
+    "demo:unpublish": "tsx --env-file-if-exists=.env scripts/unpublish-demo-books.ts",
+    "books:load": "tsx --env-file-if-exists=.env scripts/load-books.ts"
   },
   "type": "module",
   "dependencies": {
