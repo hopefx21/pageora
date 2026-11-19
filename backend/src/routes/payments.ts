@@ -40,7 +40,7 @@ paymentsRouter.post('/initialize', requireAuth, checkoutLimiter, async (req, res
   }
 
   const provider = activeProvider();
-  const txRef = `PGT-${randomCode(14)}`;
+  const txRef = provider.newReference ? provider.newReference() : `PGT-${randomCode(14)}`;
   check(
     await db().from('payments').insert({
       order_id: order.id,
@@ -60,7 +60,7 @@ paymentsRouter.post('/initialize', requireAuth, checkoutLimiter, async (req, res
     amountMinor: order.total_minor,
     currency: order.currency,
     customer: { email: order.email, name: req.user!.displayName },
-    redirectUrl: statusPageUrl(order.order_number),
+    redirectUrl: provider.returnUrl ? provider.returnUrl(order.order_number) : statusPageUrl(order.order_number),
     description: `${description} (${formatCedis(order.total_minor)})`.slice(0, 200),
   });
   check(await db().from('payments').update({ checkout_url: checkoutUrl }).eq('tx_ref', txRef), 'save checkout url');
@@ -138,6 +138,37 @@ async function handleWebhook(providerName: ProviderName, req: Request, res: Resp
 }
 
 paymentsRouter.post('/webhook/flutterwave', webhookLimiter, (req, res) => handleWebhook('flutterwave', req, res));
+
+/**
+ * theTeller sends the customer back here (GET with query parameters, or a form POST) after checkout.
+ * Nothing in the request is trusted: we only use the reference to find the order, start a server-side
+ * check with theTeller, and send the customer on to the payment status page, which checks again.
+ */
+async function payswitchReturn(req: Request, res: Response) {
+  const raw = (req.query.transaction_id ?? (req.body as Record<string, unknown> | undefined)?.transaction_id) as unknown;
+  const txRef = typeof raw === 'string' && /^\d{12}$/.test(raw) ? raw : null;
+  const fallback = `${primaryFrontendUrl()}/account/orders`;
+  if (!txRef) return res.redirect(303, fallback);
+  const payment = check(
+    await db().from('payments').select('tx_ref, status, order:orders ( order_number )').eq('tx_ref', txRef).eq('provider', 'payswitch').maybeSingle(),
+    'payment lookup',
+  ) as { tx_ref: string; status: string; order: { order_number: string } | null } | null;
+  if (!payment?.order) return res.redirect(303, fallback);
+  if (payment.status === 'initialized' || payment.status === 'pending') {
+    void (async () => {
+      try {
+        const provider = providerByName('payswitch');
+        const txn = await provider.verify({ txRef });
+        if (txn) await applyVerifiedTransaction(provider, txn);
+      } catch (e) {
+        log.warn('payswitch.return_check_failed', { message: (e as Error).message });
+      }
+    })();
+  }
+  res.redirect(303, statusPageUrl(payment.order.order_number));
+}
+paymentsRouter.get('/return/payswitch', verifyLimiter, payswitchReturn);
+paymentsRouter.post('/return/payswitch', verifyLimiter, payswitchReturn);
 
 // ------------------------------------------------------------------
 // Development-only mock checkout. These routes do not exist in production.

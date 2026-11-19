@@ -93,7 +93,7 @@ export default function Checkout() {
             </Button>
             <p className="mt-3 flex gap-2 text-xs text-muted">
               <ShieldCheck className="size-4 shrink-0 text-brown" aria-hidden />
-              You'll pay on our payment partner's secure page (Mobile Money or card). Pageora never sees or stores your card details.
+              You'll pay on our payment partner's secure page with Mobile Money (MTN, Telecel, AirtelTigo) or card. Pageora never sees or stores your card details or PIN.
             </p>
           </aside>
         </div>

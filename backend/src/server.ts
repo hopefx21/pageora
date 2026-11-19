@@ -11,7 +11,9 @@ try {
 }
 
 const { createApp } = await import('./app.js');
+const { startReconciler } = await import('./services/reconcile.js');
 const app = createApp();
+const stopReconciler = startReconciler();
 
 const server = app.listen(config.PORT, () => {
   log.info('server.started', { port: config.PORT, env: config.NODE_ENV, payments: config.PAYMENT_PROVIDER });
@@ -22,6 +24,7 @@ const server = app.listen(config.PORT, () => {
 
 function shutdown(signal: string) {
   log.info('server.stopping', { signal });
+  stopReconciler?.();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(1), 10_000).unref();
 }

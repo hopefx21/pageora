@@ -88,7 +88,7 @@ export default function PaymentStatus() {
             We haven't received confirmation yet. If you're paying with Mobile Money, approve the prompt on your phone.
             {stillPolling ? ' This page updates automatically.' : ' You can check again in your orders — your book unlocks as soon as payment is confirmed.'}
           </p>
-          <p className="mt-3 text-sm text-muted">Your book unlocks as soon as the payment is confirmed. To avoid paying twice, please wait for this one before trying again.</p>
+          <p className="mt-3 text-sm text-muted">Your book unlocks as soon as the payment is confirmed, even if you close this page: we keep checking with our payment partner. To avoid paying twice, please wait for this one before trying again.</p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <ButtonLink to="/account/orders" variant="secondary">View my orders</ButtonLink>
             <ButtonLink to={`/checkout/${orderNumber}`} variant="ghost">Back to checkout</ButtonLink>

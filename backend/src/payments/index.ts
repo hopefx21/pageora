@@ -1,6 +1,7 @@
 import { env } from '../config/env.js';
 import { flutterwave } from './flutterwave.js';
 import { mock } from './mock.js';
+import { payswitch } from './payswitch.js';
 import { AppError } from '../lib/errors.js';
 import type { PaymentProvider, ProviderName } from './types.js';
 
@@ -17,6 +18,7 @@ export function activeProvider(): PaymentProvider {
 
 export function providerByName(name: ProviderName): PaymentProvider {
   if (name === 'flutterwave') return flutterwave;
+  if (name === 'payswitch') return payswitch;
   if (name === 'mock') {
     if (env().NODE_ENV === 'production') throw new Error('Mock payments are disabled in production.');
     return mock;

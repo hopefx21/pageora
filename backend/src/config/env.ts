@@ -25,10 +25,22 @@ const schema = z
 
     // 'disabled' (or 'none') = purchases switched off (free books still work). This is also what you get
     // when the variable is not set, so a missing setting can never switch payments on.
-    // 'mock' = development test payments only (refused in production). 'flutterwave' = real payments.
+    // 'mock' = development test payments only (refused in production).
+    // 'payswitch' = PaySwitch theTeller hosted checkout. 'flutterwave' = Flutterwave hosted checkout.
     PAYMENT_PROVIDER: z
-      .preprocess((v) => (typeof v === 'string' && v.trim().toLowerCase() === 'disabled' ? 'none' : v), z.enum(['flutterwave', 'mock', 'none']))
+      .preprocess(
+        (v) => (typeof v === 'string' && v.trim().toLowerCase() === 'disabled' ? 'none' : v),
+        z.enum(['flutterwave', 'mock', 'payswitch', 'none']),
+      )
       .default('none'),
+    // PaySwitch theTeller (merchant dashboard -> My Account). Server-side only; never sent to the browser.
+    PAYSWITCH_MERCHANT_ID: z.string().optional(),
+    PAYSWITCH_API_USER: z.string().optional(),
+    PAYSWITCH_API_KEY: z.string().optional(),
+    // Test: https://checkout-test.theteller.net and https://test.theteller.net
+    // Live: https://checkout.theteller.net and https://prod.theteller.net
+    PAYSWITCH_CHECKOUT_BASE: z.string().url().optional(),
+    PAYSWITCH_API_BASE: z.string().url().optional(),
     FLUTTERWAVE_SECRET_KEY: z.string().optional(),
     FLUTTERWAVE_WEBHOOK_HASH: z.string().optional(),
     FLUTTERWAVE_API_BASE: z.string().url().default('https://api.flutterwave.com/v3'),
@@ -52,6 +64,15 @@ const schema = z
     }
     if (env.PAYMENT_PROVIDER === 'mock' && !env.MOCK_WEBHOOK_SECRET) {
       ctx.addIssue({ code: 'custom', path: ['MOCK_WEBHOOK_SECRET'], message: 'Required when PAYMENT_PROVIDER=mock.' });
+    }
+    if (env.PAYMENT_PROVIDER === 'payswitch') {
+      for (const key of ['PAYSWITCH_MERCHANT_ID', 'PAYSWITCH_API_USER', 'PAYSWITCH_API_KEY', 'PAYSWITCH_CHECKOUT_BASE', 'PAYSWITCH_API_BASE'] as const) {
+        if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: 'Required when PAYMENT_PROVIDER=payswitch.' });
+      }
+      // theTeller sends customers back to this API, so it must be the real public address in production.
+      if (env.NODE_ENV === 'production' && !env.API_PUBLIC_URL.startsWith('https://')) {
+        ctx.addIssue({ code: 'custom', path: ['API_PUBLIC_URL'], message: 'Must be the public https address of this API when PAYMENT_PROVIDER=payswitch.' });
+      }
     }
     if (env.PAYMENT_PROVIDER === 'flutterwave') {
       if (!env.FLUTTERWAVE_SECRET_KEY) {

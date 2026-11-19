@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 
-export type ProviderName = 'flutterwave' | 'mock';
+export type ProviderName = 'flutterwave' | 'mock' | 'payswitch';
 export type VerifiedStatus = 'successful' | 'failed' | 'cancelled' | 'pending';
 
 export interface InitializeArgs {
@@ -28,6 +28,10 @@ export interface WebhookReference {
 
 export interface PaymentProvider {
   name: ProviderName;
+  /** Optional provider-specific reference format (e.g. theTeller needs exactly 12 digits). */
+  newReference?(): string;
+  /** Optional: where the provider sends the customer back to (defaults to the payment status page). */
+  returnUrl?(orderNumber: string): string;
   initialize(args: InitializeArgs): Promise<{ checkoutUrl: string }>;
   /** Re-fetches the transaction from the provider. Returns null if the provider has no transaction yet. */
   verify(ref: { txRef: string; providerTransactionId?: string }): Promise<VerifiedTransaction | null>;
