@@ -162,14 +162,28 @@ export const paystack: PaymentProvider = {
 
   authenticateWebhook(req: Request) {
     const raw = req.rawBody;
-    if (!raw) throw unauthorized('Invalid webhook signature.');
     const signingSecret = env().PAYSTACK_WEBHOOK_SECRET;
+    // Diagnostics only: which headers arrived and which check ran. Never the signatures or secrets.
+    const seen = {
+      mode: signingSecret ? 'Paystack-Signature (whsec_)' : 'x-paystack-signature (secret key)',
+      has_paystack_signature: Boolean(req.header('paystack-signature')),
+      has_x_paystack_signature: Boolean(req.header('x-paystack-signature')),
+      has_raw_body: Boolean(raw),
+    };
+    if (!raw) {
+      log.warn('paystack.webhook_refused', { ...seen, reason: 'no raw body' });
+      throw unauthorized('Invalid webhook signature.');
+    }
     const genuine = signingSecret
       ? verifySignedHeader(raw, req.header('paystack-signature'), signingSecret)
       : verifyLegacyHeader(raw, req.header('x-paystack-signature'), env().PAYSTACK_SECRET_KEY ?? '');
-    if (!genuine) throw unauthorized('Invalid webhook signature.');
+    if (!genuine) {
+      log.warn('paystack.webhook_refused', { ...seen, reason: 'signature did not match' });
+      throw unauthorized('Invalid webhook signature.');
+    }
 
     const event = req.body as { event?: unknown; data?: { reference?: unknown; id?: unknown } } | undefined;
+    log.info('paystack.webhook_received', { event: typeof event?.event === 'string' ? event.event : null });
     // Only payment (charge) events concern orders; other events are acknowledged and ignored.
     if (typeof event?.event !== 'string' || !event.event.startsWith('charge.')) return {};
     return {
