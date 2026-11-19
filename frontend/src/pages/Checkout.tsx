@@ -45,7 +45,11 @@ export default function Checkout() {
     }
   };
 
-  const testMode = config.data?.payment_provider === 'mock';
+  const testMode = config.data?.test_payments === true;
+  const testMessage =
+    config.data?.payment_provider === 'paystack'
+      ? 'Paystack test mode: use Paystack test cards or test Mobile Money. No real money will move.'
+      : 'Payments are simulated. No money will move.';
 
   return (
     <div className="container-page max-w-3xl">
@@ -86,7 +90,7 @@ export default function Checkout() {
             {(order.status === 'failed' || order.status === 'cancelled') && (
               <Alert tone="warning" className="mt-4">The last payment attempt was {order.status === 'failed' ? 'unsuccessful' : 'cancelled'}. You can try again. If money left your account for that attempt, <Link to={`/contact?topic=payment&order=${order.order_number}`} className="underline">contact us</Link> before paying again.</Alert>
             )}
-            {testMode && <Alert tone="warning" className="mt-4" title="Test mode">Payments are simulated. No money will move.</Alert>}
+            {testMode && <Alert tone="warning" className="mt-4" title="Test mode">{testMessage}</Alert>}
             {payError && <Alert tone="error" className="mt-4">{payError}</Alert>}
             <Button size="lg" className="mt-5 w-full" onClick={pay} loading={paying}>
               <Lock className="size-4" aria-hidden /> Pay {cedis(order.total_minor)}

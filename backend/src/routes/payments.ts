@@ -8,7 +8,7 @@ import { activeProvider, paymentsEnabled, providerByName } from '../payments/ind
 import { mockSetOutcome } from '../payments/mock.js';
 import { applyVerifiedTransaction } from '../services/payments.js';
 import { randomCode } from '../lib/crypto.js';
-import { env, primaryFrontendUrl } from '../config/env.js';
+import { env, paystackTestMode, primaryFrontendUrl } from '../config/env.js';
 import { formatCedis } from '../lib/money.js';
 import { log } from '../lib/logger.js';
 import type { ProviderName } from '../payments/types.js';
@@ -40,6 +40,14 @@ paymentsRouter.post('/initialize', requireAuth, checkoutLimiter, async (req, res
   }
 
   const provider = activeProvider();
+  const isTest = provider.name === 'mock' || (provider.name === 'paystack' && paystackTestMode());
+  // Paystack test keys on the live site: only listed accounts may buy (test cards would otherwise unlock paid books).
+  if (provider.name === 'paystack' && isTest && env().NODE_ENV === 'production') {
+    const allowed = (env().PAYSTACK_TEST_BUYERS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+    if (!allowed.includes(order.email.toLowerCase())) {
+      throw new AppError(503, 'PAYMENTS_DISABLED', 'Purchases are not open yet. Please check back soon.');
+    }
+  }
   const txRef = provider.newReference ? provider.newReference() : `PGT-${randomCode(14)}`;
   check(
     await db().from('payments').insert({
@@ -49,6 +57,7 @@ paymentsRouter.post('/initialize', requireAuth, checkoutLimiter, async (req, res
       amount_minor: order.total_minor,
       currency: order.currency,
       status: 'initialized',
+      is_test: isTest,
     }),
     'create payment',
   );
@@ -138,6 +147,7 @@ async function handleWebhook(providerName: ProviderName, req: Request, res: Resp
 }
 
 paymentsRouter.post('/webhook/flutterwave', webhookLimiter, (req, res) => handleWebhook('flutterwave', req, res));
+paymentsRouter.post('/webhook/paystack', webhookLimiter, (req, res) => handleWebhook('paystack', req, res));
 
 /**
  * theTeller sends the customer back here (GET with query parameters, or a form POST) after checkout.

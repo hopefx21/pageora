@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 
-export type ProviderName = 'flutterwave' | 'mock' | 'payswitch';
+export type ProviderName = 'flutterwave' | 'mock' | 'payswitch' | 'paystack';
 export type VerifiedStatus = 'successful' | 'failed' | 'cancelled' | 'pending';
 
 export interface InitializeArgs {

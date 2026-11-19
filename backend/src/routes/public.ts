@@ -6,7 +6,7 @@ import { optionalAuth } from '../middleware/auth.js';
 import { formLimiter } from '../middleware/rateLimits.js';
 import { PUBLIC_BOOK_COLUMNS, PUBLIC_BOOK_DETAIL_COLUMNS, sanitizeSearch, toDetail, toSummary } from '../services/catalogue.js';
 import { sendEmail } from '../lib/email.js';
-import { env } from '../config/env.js';
+import { env, paystackTestMode } from '../config/env.js';
 
 export const publicRouter = Router();
 
@@ -27,8 +27,8 @@ publicRouter.get('/config', (_req, res) => {
     payment_provider: env().PAYMENT_PROVIDER,
     // Purchases can be made (false while PAYMENT_PROVIDER=none).
     payments_enabled: env().PAYMENT_PROVIDER !== 'none',
-    // Payments are simulated: no real money moves.
-    test_payments: env().PAYMENT_PROVIDER === 'mock',
+    // No real money moves: simulated payments (mock) or Paystack test mode.
+    test_payments: env().PAYMENT_PROVIDER === 'mock' || (env().PAYMENT_PROVIDER === 'paystack' && paystackTestMode()),
     demo_purchases_enabled: env().ALLOW_DEMO_PURCHASES,
   });
 });

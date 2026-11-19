@@ -27,10 +27,11 @@ const schema = z
     // when the variable is not set, so a missing setting can never switch payments on.
     // 'mock' = development test payments only (refused in production).
     // 'payswitch' = PaySwitch theTeller hosted checkout. 'flutterwave' = Flutterwave hosted checkout.
+    // 'paystack' = Paystack hosted checkout (test or live, decided by the secret key).
     PAYMENT_PROVIDER: z
       .preprocess(
         (v) => (typeof v === 'string' && v.trim().toLowerCase() === 'disabled' ? 'none' : v),
-        z.enum(['flutterwave', 'mock', 'payswitch', 'none']),
+        z.enum(['flutterwave', 'mock', 'payswitch', 'paystack', 'none']),
       )
       .default('none'),
     // PaySwitch theTeller (merchant dashboard -> My Account). Server-side only; never sent to the browser.
@@ -45,6 +46,17 @@ const schema = z
     FLUTTERWAVE_WEBHOOK_HASH: z.string().optional(),
     FLUTTERWAVE_API_BASE: z.string().url().default('https://api.flutterwave.com/v3'),
     MOCK_WEBHOOK_SECRET: z.string().optional(),
+    // Paystack (dashboard -> Settings -> API Keys & Webhooks). Server-side only; never sent to the browser.
+    // sk_test_... = test mode (no real money). sk_live_... also needs PAYSTACK_ALLOW_LIVE=true.
+    PAYSTACK_SECRET_KEY: z.string().optional(),
+    // Optional webhook signing secret (whsec_...). When set, webhooks must carry a valid Paystack-Signature;
+    // otherwise the x-paystack-signature header (signed with the secret key) is checked.
+    PAYSTACK_WEBHOOK_SECRET: z.string().optional(),
+    PAYSTACK_API_BASE: z.string().url().default('https://api.paystack.co'),
+    PAYSTACK_ALLOW_LIVE: bool,
+    // Test keys on the production server: only these signed-in emails may start a payment (comma-separated),
+    // so the public cannot unlock paid books with Paystack test cards.
+    PAYSTACK_TEST_BUYERS: z.string().optional(),
 
     // Demonstration books can be bought only when this is true (never enable with live payments).
     ALLOW_DEMO_PURCHASES: bool,
@@ -72,6 +84,19 @@ const schema = z
       // theTeller sends customers back to this API, so it must be the real public address in production.
       if (env.NODE_ENV === 'production' && !env.API_PUBLIC_URL.startsWith('https://')) {
         ctx.addIssue({ code: 'custom', path: ['API_PUBLIC_URL'], message: 'Must be the public https address of this API when PAYMENT_PROVIDER=payswitch.' });
+      }
+    }
+    if (env.PAYMENT_PROVIDER === 'paystack') {
+      const key = env.PAYSTACK_SECRET_KEY ?? '';
+      if (!/^sk_(test|live)_[A-Za-z0-9]{10,}$/.test(key)) {
+        ctx.addIssue({ code: 'custom', path: ['PAYSTACK_SECRET_KEY'], message: 'Required when PAYMENT_PROVIDER=paystack (sk_test_... or sk_live_...).' });
+      } else if (key.startsWith('sk_live_') && !env.PAYSTACK_ALLOW_LIVE) {
+        ctx.addIssue({ code: 'custom', path: ['PAYSTACK_ALLOW_LIVE'], message: 'A live Paystack key also needs PAYSTACK_ALLOW_LIVE=true.' });
+      } else if (key.startsWith('sk_test_') && env.NODE_ENV === 'production' && !env.PAYSTACK_TEST_BUYERS) {
+        ctx.addIssue({ code: 'custom', path: ['PAYSTACK_TEST_BUYERS'], message: 'Required in production with a Paystack test key: the emails allowed to make test purchases.' });
+      }
+      if (env.PAYSTACK_WEBHOOK_SECRET && !env.PAYSTACK_WEBHOOK_SECRET.startsWith('whsec_')) {
+        ctx.addIssue({ code: 'custom', path: ['PAYSTACK_WEBHOOK_SECRET'], message: 'Must be the whsec_... signing secret from the Paystack dashboard.' });
       }
     }
     if (env.PAYMENT_PROVIDER === 'flutterwave') {
@@ -114,6 +139,11 @@ export function frontendOrigins(): string[] {
 
 export function primaryFrontendUrl(): string {
   return frontendOrigins()[0];
+}
+
+/** True while Pageora uses Paystack test keys (no real money moves). */
+export function paystackTestMode(): boolean {
+  return (env().PAYSTACK_SECRET_KEY ?? '').startsWith('sk_test_');
 }
 
 /** Test helper: clear the cached config so tests can change process.env. */
