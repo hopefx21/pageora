@@ -11,6 +11,9 @@
  *
  *   npm run books:load              dry run: shows what would be added (changes nothing)
  *   npm run books:load -- --apply   add the drafts
+ *   npm run books:load -- --replace=<slug> [--apply]
+ *       replace the cover, preview and PDF of a draft this script created (for example after a rebuild);
+ *       like an admin re-upload, the old stored files are removed. Never touches a published book.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -46,6 +49,7 @@ const KINDS = {
 type Kind = keyof typeof KINDS;
 
 const apply = process.argv.includes('--apply');
+const replaceSlug = (process.argv.find((a) => a.startsWith('--replace=')) ?? '').slice('--replace='.length) || null;
 const ref = new URL(process.env.SUPABASE_URL ?? 'https://unknown').hostname.split('.')[0];
 console.log(`${apply ? 'APPLY' : 'DRY RUN'} on project "${ref}"`);
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex').slice(0, 16);
@@ -118,18 +122,23 @@ for (const b of prepared) {
     console.log(`  skip    ${b.slug}: a book with this slug already exists (status ${existing.status}) and was not created by this script - left unchanged`);
     continue;
   }
-  const missing = (Object.keys(KINDS) as Kind[]).filter((k) => !existing || !existing[KINDS[k].column]);
+  const replacing = !!existing && replaceSlug === b.slug;
+  if (replaceSlug && replaceSlug !== b.slug) continue;
+  const missing = replacing ? (Object.keys(KINDS) as Kind[]) : (Object.keys(KINDS) as Kind[]).filter((k) => !existing || !existing[KINDS[k].column]);
   if (existing && !missing.length) {
     console.log(`  skip    ${b.slug}: already loaded (draft, all files present)`);
     continue;
   }
-  console.log(`  ${existing ? 'finish' : apply ? 'add' : 'would add'}  ${b.slug}: "${b.row.title}", ${b.words} words, ${b.row.page_count} pages, GH₵${(b.row.price_minor / 100).toFixed(2)}, status draft, files private`);
+  console.log(`  ${replacing ? (apply ? 'replace' : 'would replace') : existing ? 'finish' : apply ? 'add' : 'would add'}  ${b.slug}: "${b.row.title}", ${b.words} words, ${b.row.page_count} pages, GH₵${(b.row.price_minor / 100).toFixed(2)}, status draft, files private`);
   for (const k of missing) {
     const f = b.files[k];
     const bucket = k === 'ebook' ? 'ebooks' : bucketFor(k, 'private');
     console.log(`            ${k.padEnd(7)} ${f.type.toUpperCase()} ${(f.buf.length / 1024).toFixed(0)} KB -> ${bucket}/<book id>/${k}-<time>.${f.type}  (sha256 ${f.hash}, inspection passed)`);
   }
   if (!apply) continue;
+  if (replacing) {
+    must(await db().from('books').update({ description: b.row.description, contents: b.row.contents, page_count: b.row.page_count }).eq('id', existing!.id).eq('status', 'draft'), 'refresh details');
+  }
 
   let id = existing?.id as string | undefined;
   if (!id) {
@@ -145,7 +154,9 @@ for (const b of prepared) {
     if (up.error) throw new Error(`${b.slug} ${k}: upload failed: ${up.error.message}`);
     const update: Record<string, unknown> = { [KINDS[k].column]: path };
     if (k === 'ebook') update.file_size_bytes = f.buf.length;
-    must(await db().from('books').update(update).eq('id', id), `save ${k} path`);
+    must(await db().from('books').update(update).eq('id', id).eq('status', 'draft'), `save ${k} path`);
+    const old = replacing ? (existing![KINDS[k].column] as string | null) : null;
+    if (old && old !== path) { await db().storage.from(bucket).remove([old]); console.log(`            removed old ${bucket}/${old}`); }
     await audit(null, 'book.file_uploaded', 'book', id, { by: 'scripts/load-books.ts', kind: k, size: f.buf.length, type: f.type, sha256: f.hash });
     console.log(`            stored  ${bucket}/${path}`);
   }
